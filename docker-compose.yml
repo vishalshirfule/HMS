@@ -1,0 +1,40 @@
+# Start:   docker compose up -d --build
+# Logins:  docker compose logs app      (first start prints the generated passwords)
+# HTTPS:   set DOMAIN etc. in .env, then: docker compose --profile https up -d --build
+services:
+  app:
+    build: .
+    image: wardwise-hms:latest
+    restart: unless-stopped
+    ports:
+      - "${HMS_PORT:-80}:3000"
+    environment:
+      TZ: ${TZ:-Asia/Kolkata}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      STAFF_PASSWORD: ${STAFF_PASSWORD:-}
+      SESSION_HOURS: ${SESSION_HOURS:-12}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+    volumes:
+      - hms-data:/data
+
+  # Optional HTTPS with automatic Let's Encrypt certificates. Needs a domain pointing at this VM.
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  hms-data:
+  caddy-data:
+  caddy-config:

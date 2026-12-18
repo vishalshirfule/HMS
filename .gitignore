@@ -1,0 +1,11 @@
+node_modules
+dist
+data
+.env
+*.tar.gz
+*.db
+backup-*.db
+# local tooling
+.claude/
+.21st/
+.notes/
