@@ -13,7 +13,9 @@ import {Grid} from '@astryxdesign/core/Grid';
 import {VStack} from '@astryxdesign/core/VStack';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {MagnifyingGlassIcon} from '@heroicons/react/24/outline';
+import {Button} from '@astryxdesign/core/Button';
 import {useStore} from '../store';
+import {HospitalProfileDialog} from '../components/HospitalProfileDialog';
 import {Page, Panel, Stat} from '../components/Page';
 import type {Ward} from '../lib/types';
 import {inr, occupiedBeds, roomGst, today} from '../lib/util';
@@ -44,6 +46,7 @@ export default function Masters() {
   const {S, update} = useStore();
   const [tab, setTab] = useState('hospital');
   const [q, setQ] = useState('');
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
   const occ = occupiedBeds(S);
   const occupiedIn = (w: Ward) => [...occ.keys()].filter(b => b.split('-')[0] === w.id).length;
   const totalBeds = S.wards.reduce((s, w) => s + w.n, 0);
@@ -66,7 +69,7 @@ export default function Masters() {
 
       {tab === 'hospital' ? (
         <VStack gap={6}>
-          <Panel title="Hospital profile">
+          <Panel title="Hospital profile" actions={<Button label="Edit profile" size="sm" onClick={() => setIsProfileOpen(true)} />}>
             <MetadataList columns="multi">
               <MetadataListItem label="Name">{S.hosp.name}</MetadataListItem>
               <MetadataListItem label="Type">{S.hosp.tag}</MetadataListItem>
@@ -77,7 +80,7 @@ export default function Masters() {
               <MetadataListItem label="Registration (Clinical Establishments Act)">{S.hosp.reg}</MetadataListItem>
             </MetadataList>
             <Text type="supporting" color="secondary">
-              The hospital profile prints on every bill, receipt and report. It is read-only in this demo.
+              Shown on the staff sign-in page and printed on every bill, receipt and report. Set it to the client hospital before a demo.
             </Text>
           </Panel>
           <Grid columns={{minWidth: 160}} gap={4}>
@@ -88,6 +91,7 @@ export default function Masters() {
             <Stat label="Lab tests" value={S.tests.length} />
             <Stat label="Formulary items" value={S.drugs.length} />
           </Grid>
+          {isProfileOpen ? <HospitalProfileDialog onClose={() => setIsProfileOpen(false)} /> : null}
         </VStack>
       ) : null}
 

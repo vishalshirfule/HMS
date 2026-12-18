@@ -1,5 +1,5 @@
 // App frame from the Astryx shell-nav template: top bar with patient search, side navigation, page area.
-import {useMemo, useState, type ComponentType} from 'react';
+import {useEffect, useMemo, useState, type ComponentType} from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {AppShell} from '@astryxdesign/core/AppShell';
 import {TopNav, TopNavHeading} from '@astryxdesign/core/TopNav';
@@ -63,6 +63,9 @@ export default function App() {
   const allowed = ROLES[role] || ROLES[ADMIN].filter(r => r !== 'users' && r !== 'masters');
   const current: Route = allowed.includes(route) ? route : allowed[0];
   const Current = PAGES[current].page;
+  useEffect(() => {
+    document.title = `${PAGES[current].label} · ${S.hosp.name}`;
+  }, [current, S.hosp.name]);
 
   const source = useMemo(
     () => createStaticSource(S.patients.map(p => ({id: p.id, label: `${p.name} · ${p.id} · ${p.phone}${p.abha ? ' · ABHA ' + p.abha : ''}`}))),

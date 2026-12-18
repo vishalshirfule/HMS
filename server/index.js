@@ -109,6 +109,11 @@ async function api(req, res, url) {
   const token = cookieToken(req);
 
   if (route === 'GET /api/health') return send(res, 200, {ok: true, version: hospital.version});
+  // Shown on the sign-in page: the details printed on every bill anyway.
+  if (route === 'GET /api/branding') {
+    const h = hospital.state.hosp || {};
+    return send(res, 200, {name: h.name, tag: h.tag, addr: h.addr, phone: h.phone, hfr: h.hfr});
+  }
 
   // Mutating requests must carry this header: browsers cannot add it cross-site without CORS, which we never grant.
   if (req.method !== 'GET' && req.headers['x-hms'] !== '1') throw new HttpError(403, 'Missing request header');
