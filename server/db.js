@@ -11,7 +11,7 @@ export const ADMIN = 'Owner / Admin';
 export const ROLES = [ADMIN, 'Front desk', 'Doctor', 'Nurse', 'Billing & TPA desk', 'Pharmacist', 'Lab technician'];
 /** Setup data only the owner/admin may change (rates, doctors, wards, packages, tests, hospital profile). */
 export const MASTER = new Set(['hosp', 'doctors', 'wards', 'tariff', 'packages', 'tests']);
-const COLLS = ['doctors', 'wards', 'tariff', 'packages', 'tests', 'drugs', 'patients', 'adms', 'claims', 'visits', 'labs', 'bills', 'consents'];
+const COLLS = ['doctors', 'wards', 'tariff', 'packages', 'tests', 'drugs', 'patients', 'adms', 'claims', 'visits', 'labs', 'bills', 'consents', 'appts'];
 const OBJS = ['hosp', 'seq', 'shared', 'day'];
 
 export class HttpError extends Error {
@@ -47,6 +47,12 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
       pass TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, last_login INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS otps (
+      phone TEXT PRIMARY KEY, code TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS patient_sessions (
+      token TEXT PRIMARY KEY, phone TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (
       token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

@@ -1,5 +1,5 @@
 // Front-desk walk-in: pick or register the patient, choose the doctor, collect the consultation fee, issue a token.
-import {useState} from 'react';
+import {useEffect, useState} from 'react';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {Selector} from '@astryxdesign/core/Selector';
@@ -14,12 +14,14 @@ import {VStack} from '@astryxdesign/core/VStack';
 import {StackItem} from '@astryxdesign/core/Stack';
 import {nextId, useStore} from '../../store';
 import {PatientPicker, RegisterPatientDialog} from '../../components/PatientForms';
-import type {PayMode, Visit} from '../../lib/types';
+import type {Appointment, PayMode, Visit} from '../../lib/types';
+import {fmt12} from '../../lib/slots.js';
 import {fmtDay, inr, occupiedBeds, patientOf, today} from '../../lib/util';
 
 const FOLLOW_UP_FEE = 300;
 
-export function NewVisitDialog({isOpen, onOpenChange}: {isOpen: boolean; onOpenChange: (o: boolean) => void}) {
+/** With `appt`, checks in a booked appointment: patient, doctor and reason come from the booking. */
+export function NewVisitDialog({isOpen, onOpenChange, appt}: {isOpen: boolean; onOpenChange: (o: boolean) => void; appt?: Appointment}) {
   const {S, update} = useStore();
   const [pid, setPid] = useState<string | null>(null);
   const [doc, setDoc] = useState<string>(S.doctors[0]?.id ?? '');
@@ -48,6 +50,14 @@ export function NewVisitDialog({isOpen, onOpenChange}: {isOpen: boolean; onOpenC
     } else setType('New');
   };
 
+  useEffect(() => {
+    if (!isOpen || !appt) return;
+    pickPatient(appt.pid);
+    setDoc(appt.doc);
+    setComplaint(appt.complaint);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, appt?.id]);
+
   const reset = () => {
     setPid(null);
     setType('New');
@@ -57,7 +67,8 @@ export function NewVisitDialog({isOpen, onOpenChange}: {isOpen: boolean; onOpenC
 
   const save = () => {
     if (!p || !doctor) return;
-    update(`Token #${nextToken} issued to ${p.name} for ${doctor.name} · ${inr(fee)} received by ${mode}`, d => {
+    const what = appt ? `Appointment ${appt.id} checked in: token` : 'Token';
+    update(`${what} #${nextToken} issued to ${p.name} for ${doctor.name} · ${inr(fee)} received by ${mode}`, d => {
       const t = Date.now();
       const token = Math.max(0, ...d.visits.filter(v => v.day === day).map(v => v.token)) + 1;
       const billId = nextId(d, 'bn', 'B');
@@ -66,10 +77,13 @@ export function NewVisitDialog({isOpen, onOpenChange}: {isOpen: boolean; onOpenC
         items: [{d: `Consultation, ${doctor.name}`, q: 1, r: fee, g: 0, doc: doctor.id}],
         pays: [{a: fee, m: mode, t, day}],
       });
+      const visitId = nextId(d, 'vid', 'V');
       d.visits.push({
-        id: nextId(d, 'vid', 'V'), day, t, token, pid: p.id, doc: doctor.id, type, status: 'Waiting',
+        id: visitId, day, t, token, pid: p.id, doc: doctor.id, type, status: 'Waiting',
         complaint: complaint.trim(), bill: billId,
       });
+      const a = appt ? d.appts.find(x => x.id === appt.id) : undefined;
+      if (a) Object.assign(a, {status: 'Checked in', visit: visitId});
     });
     reset();
     onOpenChange(false);
@@ -79,7 +93,9 @@ export function NewVisitDialog({isOpen, onOpenChange}: {isOpen: boolean; onOpenC
     <>
       <Dialog isOpen={isOpen} onOpenChange={onOpenChange} width={600} purpose="form">
         <VStack gap={4}>
-          <DialogHeader title="New OPD visit" subtitle={`Issues token #${nextToken} and a paid consultation bill`} onOpenChange={onOpenChange} />
+          <DialogHeader
+            title={appt ? `Check in appointment ${appt.id}` : 'New OPD visit'}
+            subtitle={appt ? `Booked for ${fmt12(appt.slot)} · issues token #${nextToken} and a paid consultation bill` : `Issues token #${nextToken} and a paid consultation bill`} onOpenChange={onOpenChange} />
           <FormLayout>
             <HStack gap={2} vAlign="end">
               <StackItem size="fill">

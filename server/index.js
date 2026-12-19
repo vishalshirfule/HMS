@@ -7,6 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ADMIN, HttpError, Hospital, ROLES, openDb} from './db.js';
 import {Auth, COOKIE} from './auth.js';
+import {createPortal} from './portal.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -56,13 +57,14 @@ const clientIp = req => (TRUST_PROXY && String(req.headers['x-forwarded-for'] ||
 // over plain http is dropped by the browser, which looks like a sign-in that silently fails.
 const isHttps = req => (TRUST_PROXY ? req.headers['x-forwarded-proto'] === 'https' : COOKIE_SECURE);
 
-function cookieToken(req) {
+function cookieHeader(req, name) {
   for (const part of String(req.headers.cookie || '').split(';')) {
     const [k, ...v] = part.trim().split('=');
-    if (k === COOKIE) return decodeURIComponent(v.join('='));
+    if (k === name) return decodeURIComponent(v.join('='));
   }
   return null;
 }
+const cookieToken = req => cookieHeader(req, COOKIE);
 
 function sessionCookie(req, token, maxAgeSec) {
   return `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${isHttps(req) ? '; Secure' : ''}`;
@@ -104,6 +106,8 @@ setInterval(() => {
 
 // ---------- API ----------
 
+let portalApi = null; // created below, once broadcast and the helpers exist
+
 async function api(req, res, url) {
   const route = `${req.method} ${url.pathname}`;
   const token = cookieToken(req);
@@ -117,6 +121,8 @@ async function api(req, res, url) {
 
   // Mutating requests must carry this header: browsers cannot add it cross-site without CORS, which we never grant.
   if (req.method !== 'GET' && req.headers['x-hms'] !== '1') throw new HttpError(403, 'Missing request header');
+
+  if (url.pathname.startsWith('/api/portal/')) return portalApi(req, res, url);
 
   if (route === 'POST /api/login') {
     const {username, password} = await readJson(req);
@@ -190,6 +196,8 @@ async function api(req, res, url) {
 
   throw new HttpError(404, 'Not found');
 }
+
+portalApi = createPortal({db, hospital, broadcast, send, readJson, clientIp, cookieHeader});
 
 // ---------- static files ----------
 

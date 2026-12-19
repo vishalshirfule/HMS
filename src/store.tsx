@@ -35,7 +35,7 @@ export const ROLES: Record<string, Route[]> = {
 
 /** Take the next number from a sequence inside an update: nextId(d, 'bn', 'B') → 'B30731'. */
 export function nextId(d: HospitalState, key: keyof HospitalState['seq'], prefix: string) {
-  const n = d.seq[key];
+  const n = d.seq[key] ?? 1;
   d.seq[key] = n + 1;
   return prefix + n;
 }

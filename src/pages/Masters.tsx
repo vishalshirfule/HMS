@@ -16,6 +16,7 @@ import {MagnifyingGlassIcon} from '@heroicons/react/24/outline';
 import {Button} from '@astryxdesign/core/Button';
 import {useStore} from '../store';
 import {HospitalProfileDialog} from '../components/HospitalProfileDialog';
+import {hoursOf, hoursText} from '../lib/slots.js';
 import {Page, Panel, Stat} from '../components/Page';
 import type {Ward} from '../lib/types';
 import {inr, occupiedBeds, roomGst, today} from '../lib/util';
@@ -121,6 +122,7 @@ export default function Masters() {
               ),
             },
             {key: 'room', header: 'OPD room'},
+            {key: 'opd', header: 'OPD hours (online booking)', renderCell: d => <Text type="supporting">{hoursText(hoursOf(d, S.doctors))}</Text>},
             {
               key: 'today',
               header: 'OPD today',

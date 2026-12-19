@@ -46,55 +46,7 @@ Open `http://<vm-ip>/` and sign in as `admin`.
 | pharmacy | Pharmacist | Pharmacy, patients |
 | lab | Lab technician | Lab, patients |
 
-**The passwords in `.env` are used only once, when the accounts are first created.** Changing them later in `.env` has no effect; use `reset-password` (below) or the Users screen instead. If a password contains `# Deploying WardWise HMS on an Ubuntu VM
-
-The app is one Docker container: a Node.js server that serves the web app, the API and live updates, and stores everything in a SQLite database on a Docker volume. All users share the same data. Staff sign in with their own accounts. Every saved change is logged with who made it.
-
-## 1. Prepare the VM
-
-Ubuntu 22.04 or 24.04, 1 vCPU and 1 GB RAM is enough for a small hospital demo.
-
-Install Docker Engine and the Compose plugin by following the official guide: https://docs.docker.com/engine/install/ubuntu/
-
-Open the web ports in the VM's firewall and, if it is a cloud VM, in its security group as well:
-
-```bash
-sudo ufw allow 80/tcp
-sudo ufw allow 443/tcp   # only if you will use HTTPS
-```
-
-## 2. Copy the project to the VM
-
-From your computer, copy the project folder without `node_modules`, `dist` and `data`. The release archive (see the end of this file) already leaves them out.
-
-```bash
-scp wardwise-hms.tar.gz ubuntu@<vm-ip>:~
-ssh ubuntu@<vm-ip>
-mkdir wardwise-hms && tar -xzf wardwise-hms.tar.gz -C wardwise-hms && cd wardwise-hms
-```
-
-## 3. Configure and start
-
-```bash
-cp .env.example .env
-nano .env                         # optional: set ADMIN_PASSWORD and STAFF_PASSWORD now, before the first start
-docker compose up -d --build      # the first build takes a few minutes
-docker compose logs app           # shows the user accounts and passwords on the first start
-```
-
-Open `http://<vm-ip>/` and sign in as `admin`.
-
-| Username | Role | Sees |
-|---|---|---|
-| admin | Owner / Admin | Everything, plus Masters and Users & activity |
-| frontdesk | Front desk | Dashboard, patients, OPD, wards, billing |
-| doctor | Doctor | OPD, wards, patients, lab |
-| nurse | Nurse | Wards, patients |
-| billing | Billing & TPA desk | Billing, claims, patients, wards |
-| pharmacy | Pharmacist | Pharmacy, patients |
-| lab | Lab technician | Lab, patients |
-
- or `#`, wrap it in single quotes in `.env`.
+**The passwords in `.env` are used only once, when the accounts are first created.** Changing them later in `.env` has no effect; use `reset-password` (below) or the Users screen instead. If a password contains `$` or `#`, wrap it in single quotes in `.env`.
 
 If you left the passwords empty in `.env`, they are generated and printed once in `docker compose logs app`. The non-admin accounts all share one password. Change them from the user menu at the top right, or edit any user under **Users & activity**.
 
@@ -124,6 +76,14 @@ Caddy gets and renews a Let's Encrypt certificate on its own. Open `https://hms.
 | The page doesn't open at all | Port blocked, or `HMS_PORT=127.0.0.1:8080` without the HTTPS profile | Open port 80/443 in the firewall and cloud security group; for HTTPS start with `--profile https` |
 
 To start completely fresh (deletes all records and accounts): `docker compose down -v`, then `docker compose up -d --build`. The passwords in `.env` are then used.
+
+## Patient portal
+
+Patients open `https://<your-domain>/portal` (the staff sign-in page links to it). They sign in with their mobile number and a one-time code. Then they can book OPD appointments, see their visits, prescriptions, lab reports and bills, pay dues, and register themselves or family members. Each patient sees only the records registered on their own mobile number.
+
+- **OTP in demo mode:** no SMS is sent. The code is shown on the sign-in screen, so anyone who knows a sample patient's number can open that record. That is fine for sample data only. Set `OTP_MODE=log` in `.env` to show codes only in `docker compose logs app` instead. Sending real SMS or WhatsApp codes needs a provider (for example MSG91) and is not built in.
+- **Payments** in the portal are simulated: no money moves.
+- **Online bookings** appear on the staff side under **OPD queue → Appointments**. **Check in** issues the token and the consultation bill. Doctors' OPD hours are listed under **Masters → Doctors**.
 
 ## Everyday commands
 

@@ -150,7 +150,7 @@ export function seed() {
     if (admitted >= 25) break;
     if (R() < 0.42) continue;
     const kid = p.age < 12;
-    const doc = kid ? 'D5' : p.sex === 'F' && p.age < 40 && R() < 0.6 ? 'D1' : pick(['D2', 'D3', 'D3', 'D4']);
+    const doc = kid ? 'D5' : p.sex === 'F' && p.age >= 18 && p.age <= 40 && R() < 0.6 ? 'D1' : pick(['D2', 'D3', 'D3', 'D4']);
     const icu = !kid && R() < 0.14;
     const base = p.sex === 'F' ? 'GF' : 'GM';
     const pref = icu ? ['ICU', base] : p.payer === 'Insurance' ? (R() < 0.5 ? ['PR', 'SP', base] : ['SP', 'PR', base]) : [base, 'SP'];
@@ -195,7 +195,7 @@ export function seed() {
   const pastIns = patients.filter(p => p.payer !== 'Cash' && !adms.some(a => a.pid === p.id));
   for (let i = 0; i < 22; i++) {
     const p = pastIns[i % pastIns.length];
-    const doc = p.age < 12 ? 'D5' : p.sex === 'F' && R() < 0.5 ? 'D1' : pick(['D2', 'D3', 'D4']);
+    const doc = p.age < 12 ? 'D5' : p.sex === 'F' && p.age >= 18 && p.age <= 40 && R() < 0.5 ? 'D1' : pick(['D2', 'D3', 'D4']);
     const disAgo = int(3, 130), stay = int(2, 6);
     const a = { id: 'IP' + (ip++), pid: p.id, bed: '—', doc, dx: pick(dx[doc]), adm: day(-disAgo - stay), dis: day(-disAgo), admT: at(-disAgo - stay, 11, 0), status: 'Discharged', payer: p.payer, notes: [], charges: [], deps: [], days: stay };
     const st = disAgo < 12 ? pick(['Claim submitted', 'Query raised']) : disAgo < 60 ? pick(['Claim submitted', 'Settled', 'Query raised', 'Settled']) : pick(['Settled', 'Settled', 'Claim submitted']);
@@ -235,8 +235,10 @@ export function seed() {
   const outPts = patients.filter(p => !adms.some(a => a.pid === p.id && a.status === 'Admitted'));
   const visits = [];
   let vid = 5000;
+  // Children see the paediatrician; only women of child-bearing age see the gynaecologist.
+  const docFor = p => (p.age < 15 ? 'D5' : p.sex === 'F' && p.age >= 18 && p.age <= 45 && R() < 0.5 ? 'D1' : pick(['D2', 'D3', 'D3', 'D4']));
   const mkVisit = (dOff, tok, h, m, status, p) => {
-    const docId = p.age < 12 ? 'D5' : p.sex === 'F' && R() < 0.45 ? 'D1' : pick(['D2', 'D3', 'D3', 'D4']);
+    const docId = docFor(p);
     const v = { id: 'V' + (vid++), day: day(dOff), t: at(dOff, h, m), token: tok, pid: p.id, doc: docId, type: R() < 0.7 ? 'New' : 'Follow-up', status, complaint: pick(complaints[docId]) };
     if (status === 'Completed') {
       v.vitals = { bp: `${int(110, 140)}/${int(70, 90)}`, pulse: int(70, 98), temp: (97.6 + R() * 2.2).toFixed(1), spo2: int(95, 99), wt: p.age < 12 ? int(9, 32) : int(45, 88) };
@@ -333,8 +335,58 @@ export function seed() {
     ['Sample Diagnostics (HIU)', 'Care management', 'Granted', -3], ['Patient app (PHR)', 'Self requested', 'Granted', -4], ['Insurance desk (HIU)', 'Claim verification', 'Denied', -6]
   ].map(([hiu, purpose, status, d], i) => ({ id: 'CR' + (700 + i), hiu, purpose, status, day: day(d), t: at(d, 10 + i, 15), pid: abhaPts[(i * 4) % abhaPts.length].id }));
 
+  // Upcoming OPD appointments (today and the next few days), mostly booked online, plus a few past ones.
+  const apptHours = [['10:00', 15], ['11:00', 15], ['09:30', 10], ['16:00', 15], ['17:00', 15]];
+  const apptReasons = ['Follow-up review', 'Fever and body ache', 'Knee pain', 'BP check', 'Cough for a week', 'Stomach pain', 'Child vaccination query', 'Back pain', 'Sugar review', 'Skin rash'];
+  const appts = [];
+  const used = new Set();
+  for (let i = 0; i < 18; i++) {
+    const p = outPts[(i * 5 + 3) % outPts.length];
+    const pickedDoc = docFor(p);
+    const di = doctors.findIndex(x => x.id === pickedDoc);
+    const d = i < 4 ? -int(1, 5) : int(0, 5);
+    const dt = new Date(); dt.setDate(dt.getDate() + d);
+    const wd = dt.getDay();
+    if (wd === 0 || (di === 3 && ![1, 3, 5].includes(wd))) continue;
+    const [from, len] = apptHours[di];
+    const startMin = Number(from.slice(0, 2)) * 60 + Number(from.slice(3)) + len * int(0, 8);
+    if (d === 0 && startMin < new Date().getHours() * 60 + new Date().getMinutes() + 30) continue;
+    const slot = pad(Math.floor(startMin / 60)) + ':' + pad(startMin % 60);
+    const key = doctors[di].id + day(d) + slot;
+    if (used.has(key)) continue;
+    used.add(key);
+    appts.push({ id: 'A' + (5001 + appts.length), pid: p.id, doc: doctors[di].id, date: day(d), slot, complaint: pick(apptReasons),
+      status: d < 0 ? (i % 3 === 0 ? 'Cancelled' : 'Checked in') : 'Booked', t: at(Math.min(d, 0) - int(1, 3), int(8, 21), int(0, 59)), src: i % 4 === 0 ? 'Desk' : 'Portal' });
+  }
+
+  // A few bookings later today, so the front desk always has someone to check in during a demo.
+  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const fits = (di, p) => (di === 4 ? p.age < 15 : di === 0 ? p.sex === 'F' && p.age >= 18 && p.age <= 45 : p.age >= 15);
+  if (new Date().getDay() !== 0) {
+    let k = 0;
+    doctors.forEach((doc, di) => {
+      if (di === 3 && ![1, 3, 5].includes(new Date().getDay())) return;
+      const [from, len] = apptHours[di];
+      const start = Number(from.slice(0, 2)) * 60 + Number(from.slice(3));
+      const end = [13, 14, 13.5, 19, 20][di] * 60;
+      let mine = 0;
+      for (let m = start; m + len <= end && mine < 2; m += len * 2) {
+        if (m < nowMin + 45) continue;
+        const slot = pad(Math.floor(m / 60)) + ':' + pad(m % 60);
+        if (used.has(doc.id + day(0) + slot)) continue;
+        const pool = outPts.filter(x => fits(di, x) && !appts.some(y => y.pid === x.id && y.date === day(0)) && !visits.some(v => v.pid === x.id && v.day === day(0)));
+        const p = pool[(k * 3) % Math.max(1, pool.length)];
+        if (!p) break;
+        used.add(doc.id + day(0) + slot);
+        appts.push({ id: 'A' + (5001 + appts.length), pid: p.id, doc: doc.id, date: day(0), slot, complaint: pick(apptReasons), status: 'Booked', t: at(-1, int(8, 21), int(0, 59)), src: 'Portal' });
+        k++;
+        mine++;
+      }
+    });
+  }
+
   return {
-    hosp, doctors, wards, tariff, packages, tests, drugs, patients, adms, claims, visits, labs, bills, consents,
-    seq: { uh: 240101 + patients.length, ip, cl, bn, lab, vid }, shared: 46
+    hosp, doctors, wards, tariff, packages, tests, drugs, patients, adms, claims, visits, labs, bills, consents, appts,
+    seq: { uh: 240101 + patients.length, ip, cl, bn, lab, vid, ap: 5001 + appts.length }, shared: 46
   };
 }

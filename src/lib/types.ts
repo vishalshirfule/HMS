@@ -4,7 +4,9 @@ export type Payer = 'Cash' | 'PM-JAY' | 'Insurance';
 export type PayMode = 'Cash' | 'UPI' | 'Card' | 'Insurance';
 
 export type Hospital = {name: string; tag: string; addr: string; hfr: string; gstin: string; phone: string; reg: string}
-export type Doctor = {id: string; name: string; dept: string; fee: number; room: string}
+/** OPD hours: days 0 = Sunday … 6 = Saturday; times 'HH:MM'; slot length in minutes. */
+export type OpdHours = {days: number[]; from: string; to: string; slot: number}
+export type Doctor = {id: string; name: string; dept: string; fee: number; room: string; opd?: OpdHours}
 export type Ward = {id: string; name: string; rate: number; n: number; icu?: boolean}
 export type TariffItem = {code: string; name: string; rate: number; gst: number}
 export type Package = {code: string; name: string; rate: number; days: number}
@@ -54,10 +56,16 @@ export type Bill = {
   items: BillItem[]; disc: number; pays: Payment[]; cover: number; claim?: string; ref?: string;
 }
 
-export type Consent = {id: string; hiu: string; purpose: string; status: 'Requested' | 'Granted' | 'Denied'; day: string; t: number; pid: string}
+/** An OPD appointment for a date and slot, booked by the patient (Portal) or by staff (Desk). */
+export type Appointment = {
+  id: string; pid: string; doc: string; date: string; slot: string; complaint: string;
+  status: 'Booked' | 'Checked in' | 'Cancelled'; t: number; src: 'Portal' | 'Desk'; visit?: string;
+}
+
+export type Consent ={id: string; hiu: string; purpose: string; status: 'Requested' | 'Granted' | 'Denied'; day: string; t: number; pid: string}
 
 export type HospitalState = {
   hosp: Hospital; doctors: Doctor[]; wards: Ward[]; tariff: TariffItem[]; packages: Package[]; tests: LabTest[]; drugs: Drug[];
-  patients: Patient[]; adms: Admission[]; claims: Claim[]; visits: Visit[]; labs: LabOrder[]; bills: Bill[]; consents: Consent[];
-  seq: {uh: number; ip: number; cl: number; bn: number; lab: number; vid: number}; shared: number; day: string;
+  patients: Patient[]; adms: Admission[]; claims: Claim[]; visits: Visit[]; labs: LabOrder[]; bills: Bill[]; consents: Consent[]; appts: Appointment[];
+  seq: {uh: number; ip: number; cl: number; bn: number; lab: number; vid: number; ap?: number}; shared: number; day: string;
 }

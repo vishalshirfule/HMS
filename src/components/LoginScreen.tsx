@@ -14,6 +14,7 @@ import {IconButton} from '@astryxdesign/core/IconButton';
 import {Icon} from '@astryxdesign/core/Icon';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Divider} from '@astryxdesign/core/Divider';
+import {Link} from '@astryxdesign/core/Link';
 import {
   UserIcon, LockClosedIcon, EyeIcon, EyeSlashIcon, MapPinIcon, PhoneIcon, IdentificationIcon, ShieldCheckIcon,
 } from '@heroicons/react/24/outline';
@@ -152,6 +153,10 @@ export function LoginScreen({onSignedIn}: {onSignedIn: () => void}) {
 
               <Text type="supporting" color="secondary">
                 Forgot your password? Ask your hospital admin to reset it.
+              </Text>
+              <Text type="supporting" color="secondary">
+                {'Are you a patient? '}
+                <Link href="/portal">Book an appointment or see your reports</Link>
               </Text>
 
               <Divider />

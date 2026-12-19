@@ -18,7 +18,7 @@ WORKDIR /app
 COPY package.json ./
 COPY server ./server
 COPY src/data/seed.js ./src/data/seed.js
-COPY src/lib/ops.js ./src/lib/ops.js
+COPY src/lib/ops.js src/lib/slots.js ./src/lib/
 COPY --from=build /app/dist ./dist
 RUN mkdir -p /data && chown node:node /data
 USER node
