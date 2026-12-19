@@ -239,7 +239,7 @@ export function PortalLogin({onSignedIn}: {onSignedIn: (me: PortalMe) => void}) 
                 </Text>
               </HStack>
               <Text type="supporting" color="secondary">
-                Hospital staff? <Link href="/">Sign in here</Link>
+                Hospital staff? <Link href="/staff">Sign in here</Link>
               </Text>
               <Text type="supporting" color="secondary">
                 {`© ${new Date().getFullYear()} ${name} · Powered by WardWise HMS`}

@@ -119,6 +119,12 @@ async function api(req, res, url) {
     return send(res, 200, {name: h.name, tag: h.tag, addr: h.addr, phone: h.phone, hfr: h.hfr});
   }
 
+  // Sign-in dropdown: active staff accounts (username, name, role). SHOW_USER_LIST=false hides it and staff type their username.
+  if (route === 'GET /api/login-users') {
+    if (process.env.SHOW_USER_LIST === 'false') return send(res, 200, {users: []});
+    return send(res, 200, {users: auth.list().filter(u => u.active).map(u => ({username: u.username, name: u.name, role: u.role}))});
+  }
+
   // Mutating requests must carry this header: browsers cannot add it cross-site without CORS, which we never grant.
   if (req.method !== 'GET' && req.headers['x-hms'] !== '1') throw new HttpError(403, 'Missing request header');
 

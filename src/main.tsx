@@ -5,30 +5,24 @@ import {Spinner} from '@astryxdesign/core/Spinner';
 import {Center} from '@astryxdesign/core/Center';
 import {themes, defaultThemeSlug} from '../astryx-themes.js';
 import './globals.css';
-import {StoreProvider} from './store';
-import App from './App';
 
-// /portal is the patient self-service side; everything else is the staff app.
+// The home page is the patient portal; hospital staff sign in at /staff.
+// Each side loads only its own code.
 const PortalApp = lazy(() => import('./portal/PortalApp'));
-const isPortal = window.location.pathname.replace(/\/+$/, '').startsWith('/portal');
+const StaffApp = lazy(() => import('./StaffApp'));
+const isStaff = /^\/staff(\/|$)/.test(window.location.pathname);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <Theme theme={themes[defaultThemeSlug as keyof typeof themes]}>
-      {isPortal ? (
-        <Suspense
-          fallback={
-            <Center minHeight="100vh">
-              <Spinner label="Loading" />
-            </Center>
-          }>
-          <PortalApp />
-        </Suspense>
-      ) : (
-        <StoreProvider>
-          <App />
-        </StoreProvider>
-      )}
+      <Suspense
+        fallback={
+          <Center minHeight="100vh">
+            <Spinner label="Loading" />
+          </Center>
+        }>
+        {isStaff ? <StaffApp /> : <PortalApp />}
+      </Suspense>
     </Theme>
   </StrictMode>,
 );

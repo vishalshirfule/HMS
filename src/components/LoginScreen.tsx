@@ -9,6 +9,7 @@ import {StackItem} from '@astryxdesign/core/Stack';
 import {Heading} from '@astryxdesign/core/Heading';
 import {Text} from '@astryxdesign/core/Text';
 import {TextInput} from '@astryxdesign/core/TextInput';
+import {Selector} from '@astryxdesign/core/Selector';
 import {Button} from '@astryxdesign/core/Button';
 import {IconButton} from '@astryxdesign/core/IconButton';
 import {Icon} from '@astryxdesign/core/Icon';
@@ -39,6 +40,7 @@ export function LoginScreen({onSignedIn}: {onSignedIn: () => void}) {
   const [isPasswordShown, setIsPasswordShown] = useState(false);
   const [error, setError] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [staff, setStaff] = useState<{username: string; name: string; role: string}[] | null>(null);
 
   useEffect(() => {
     api<Branding>('/branding')
@@ -47,6 +49,9 @@ export function LoginScreen({onSignedIn}: {onSignedIn: () => void}) {
         if (b.name) document.title = `${b.name} · Staff sign in`;
       })
       .catch(() => {});
+    api<{users: {username: string; name: string; role: string}[]}>('/login-users')
+      .then(r => setStaff(r.users))
+      .catch(() => setStaff([]));
   }, []);
 
   const submit = async () => {
@@ -114,17 +119,29 @@ export function LoginScreen({onSignedIn}: {onSignedIn: () => void}) {
               {error ? <Banner status="error" title={error} collapsible={false} /> : null}
 
               <VStack gap={4}>
-                <TextInput
-                  label="Username"
-                  value={username}
-                  onChange={setUsername}
-                  startIcon={UserIcon}
-                  placeholder="e.g. frontdesk"
-                  autoComplete="username"
-                  htmlName="username"
-                  hasAutoFocus
-                  onEnter={submit}
-                />
+                {staff && staff.length ? (
+                  <Selector
+                    label="Username"
+                    value={username || undefined}
+                    onChange={v => setUsername(v ?? '')}
+                    startIcon={UserIcon}
+                    placeholder="Choose your name"
+                    hasSearch={staff.length > 8}
+                    options={staff.map(u => ({value: u.username, label: u.name, description: `${u.role} · ${u.username}`}))}
+                  />
+                ) : (
+                  <TextInput
+                    label="Username"
+                    value={username}
+                    onChange={setUsername}
+                    startIcon={UserIcon}
+                    placeholder="e.g. frontdesk"
+                    autoComplete="username"
+                    htmlName="username"
+                    hasAutoFocus
+                    onEnter={submit}
+                  />
+                )}
                 <HStack gap={1} vAlign="end">
                   <StackItem size="fill">
                     <TextInput
@@ -156,7 +173,7 @@ export function LoginScreen({onSignedIn}: {onSignedIn: () => void}) {
               </Text>
               <Text type="supporting" color="secondary">
                 {'Are you a patient? '}
-                <Link href="/portal">Book an appointment or see your reports</Link>
+                <Link href="/">Book an appointment or see your reports</Link>
               </Text>
 
               <Divider />

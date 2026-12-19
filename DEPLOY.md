@@ -34,7 +34,7 @@ docker compose up -d --build      # the first build takes a few minutes
 docker compose logs app           # shows the user accounts and passwords on the first start
 ```
 
-Open `http://<vm-ip>/` and sign in as `admin`.
+Open `http://<vm-ip>/staff` and sign in as `admin`.
 
 | Username | Role | Sees |
 |---|---|---|
@@ -79,7 +79,7 @@ To start completely fresh (deletes all records and accounts): `docker compose do
 
 ## Patient portal
 
-Patients open `https://<your-domain>/portal` (the staff sign-in page links to it). They sign in with their mobile number and a one-time code. Then they can book OPD appointments, see their visits, prescriptions, lab reports and bills, pay dues, and register themselves or family members. Each patient sees only the records registered on their own mobile number.
+The home page `https://<your-domain>/` is the patient portal. Hospital staff sign in at `https://<your-domain>/staff` (both pages link to each other; old `/portal` links still work). Patients sign in with their mobile number and a one-time code. Then they can book OPD appointments, see their visits, prescriptions, lab reports and bills, pay dues, and register themselves or family members. Each patient sees only the records registered on their own mobile number.
 
 - **OTP in demo mode:** no SMS is sent. The code is shown on the sign-in screen, so anyone who knows a sample patient's number can open that record. That is fine for sample data only. Set `OTP_MODE=log` in `.env` to show codes only in `docker compose logs app` instead. Sending real SMS or WhatsApp codes needs a provider (for example MSG91) and is not built in.
 - **Payments** in the portal are simulated: no money moves.
