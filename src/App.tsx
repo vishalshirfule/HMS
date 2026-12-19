@@ -34,7 +34,7 @@ import Lab from './pages/Lab';
 import Abdm from './pages/Abdm';
 import Reports from './pages/Reports';
 import Masters from './pages/Masters';
-import {billDue, today} from './lib/util';
+import {billDue, billRefund, today} from './lib/util';
 
 const searchStyles = stylex.create({field: {width: 280}});
 
@@ -84,7 +84,7 @@ export default function App() {
     claims: S.claims.filter(c => ['Pre-auth sent', 'Query raised', 'Discharge approval'].includes(c.stage)).length,
     lab: S.labs.filter(o => o.status !== 'Verified').length,
     pharmacy: S.visits.filter(v => v.rxStatus === 'Pending').length,
-    billing: S.bills.filter(b => billDue(b) > 0).length,
+    billing: S.bills.filter(b => billDue(b) > 0 || billRefund(b) > 0).length,
   };
 
   return (

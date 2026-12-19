@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {ADMIN, HttpError, Hospital, ROLES, openDb} from './db.js';
+import {opsFor, stateFor} from './perms.js';
 import {Auth, COOKIE} from './auth.js';
 import {createPortal} from './portal.js';
 
@@ -154,12 +155,18 @@ async function api(req, res, url) {
     return send(res, 200, {ok: true});
   }
 
-  if (route === 'GET /api/state') return send(res, 200, {v: hospital.version, state: hospital.state});
+  if (route === 'GET /api/state') return send(res, 200, {v: hospital.version, state: stateFor(hospital.state, me.role)});
   if (route === 'GET /api/changes') {
     const since = Number(url.searchParams.get('since'));
     if (!Number.isInteger(since) || since < 0) throw new HttpError(400, 'since must be a version number');
     const changes = hospital.changesSince(since);
-    return send(res, 200, changes ? {v: hospital.version, changes} : {v: hospital.version, state: hospital.state});
+    return send(
+      res,
+      200,
+      changes
+        ? {v: hospital.version, changes: changes.map(ch => ({...ch, ops: opsFor(ch.ops, me.role)}))}
+        : {v: hospital.version, state: stateFor(hospital.state, me.role)},
+    );
   }
   if (route === 'POST /api/changes') {
     const {base, ops, message} = await readJson(req);
@@ -248,6 +255,7 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('X-Frame-Options', 'DENY');
+  if (isHttps(req)) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   const url = new URL(req.url || '/', 'http://localhost');
   try {
     if (url.pathname.startsWith('/api/')) await api(req, res, url);

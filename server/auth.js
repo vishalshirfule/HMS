@@ -28,7 +28,8 @@ export function randomPassword() {
 }
 
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
-export const publicUser = u => ({id: u.id, username: u.username, name: u.name, role: u.role, active: !!u.active, lastLogin: u.last_login ?? null, created: u.created});
+export const publicUser = u => ({id: u.id, username: u.username, name: u.name, role: u.role, doc: u.doc ?? null, active: !!u.active, lastLogin: u.last_login ?? null, created: u.created});
+const cleanDoc = d => (typeof d === 'string' && /^[A-Za-z0-9_-]{1,20}$/.test(d) ? d : null);
 
 export function checkNewPassword(pw) {
   if (typeof pw !== 'string' || pw.length < 8 || pw.length > 200) throw new HttpError(400, 'Password must be 8 to 200 characters');
@@ -61,8 +62,9 @@ export class Auth {
       ['pharmacy', 'Sameer Shaikh', 'Pharmacist', staffPw],
       ['lab', 'Kavita More', 'Lab technician', staffPw],
     ];
-    const ins = this.db.prepare('INSERT INTO users (username, name, role, pass, active, created) VALUES (?, ?, ?, ?, 1, ?)');
-    tx(this.db, () => people.forEach(([u, nm, r, pw]) => ins.run(u, nm, r, hashPassword(pw), Date.now())));
+    const ins = this.db.prepare('INSERT INTO users (username, name, role, pass, active, created, doc) VALUES (?, ?, ?, ?, 1, ?, ?)');
+    // The demo doctor login is Dr. Meera Kulkarni, doctor D1 in the sample hospital.
+    tx(this.db, () => people.forEach(([u, nm, r, pw]) => ins.run(u, nm, r, hashPassword(pw), Date.now(), u === 'doctor' ? 'D1' : null)));
     return {adminPw, staffPw, adminFromEnv: !!process.env.ADMIN_PASSWORD, staffFromEnv: !!process.env.STAFF_PASSWORD, people: people.map(p => [p[0], p[2]])};
   }
 
@@ -105,17 +107,19 @@ export class Auth {
     return this.db.prepare('SELECT * FROM users ORDER BY id').all().map(publicUser);
   }
 
-  create({username, name, role, password}) {
+  create({username, name, role, password, doc}) {
     checkUserFields({username, name, role});
     if (!username || !name || !role) throw new HttpError(400, 'Username, name and role are required');
     checkNewPassword(password);
     if (this.db.prepare('SELECT 1 FROM users WHERE username = ?').get(username)) throw new HttpError(409, 'That username is taken');
-    const r = this.db.prepare('INSERT INTO users (username, name, role, pass, active, created) VALUES (?, ?, ?, ?, 1, ?)').run(username, name.trim(), role, hashPassword(password), Date.now());
+    const r = this.db
+      .prepare('INSERT INTO users (username, name, role, pass, active, created, doc) VALUES (?, ?, ?, ?, 1, ?, ?)')
+      .run(username, name.trim(), role, hashPassword(password), Date.now(), role === 'Doctor' ? cleanDoc(doc) : null);
     return publicUser(this.db.prepare('SELECT * FROM users WHERE id = ?').get(r.lastInsertRowid));
   }
 
   /** Admin edit of another user: name, role, active, password. */
-  edit(actor, id, {name, role, active, password}) {
+  edit(actor, id, {name, role, active, password, doc}) {
     const u = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     if (!u) throw new HttpError(404, 'No such user');
     checkUserFields({name, role});
@@ -130,6 +134,10 @@ export class Auth {
       if (name !== undefined) this.db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name.trim(), id);
       if (role !== undefined) this.db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, id);
       if (active !== undefined) this.db.prepare('UPDATE users SET active = ? WHERE id = ?').run(active ? 1 : 0, id);
+      if (doc !== undefined || role !== undefined) {
+        const r = role ?? u.role;
+        this.db.prepare('UPDATE users SET doc = ? WHERE id = ?').run(r === 'Doctor' ? cleanDoc(doc === undefined ? u.doc : doc) : null, id);
+      }
       if (password) this.db.prepare('UPDATE users SET pass = ? WHERE id = ?').run(hashPassword(password), id);
       // A changed role, deactivation or new password signs the user out everywhere.
       if ((role !== undefined && role !== u.role) || active === false || password) this.db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);

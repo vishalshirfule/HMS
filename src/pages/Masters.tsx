@@ -22,20 +22,29 @@ import type {Ward} from '../lib/types';
 import {inr, occupiedBeds, roomGst, today} from '../lib/util';
 import {fmtRange} from './lab/helpers';
 
-/** A rate cell: commits on blur or Enter, and only when the value really changed. */
+/** A rate cell: saves only a real change to a price above zero; zero, negative or blank shows an error and is not saved. */
 function RateInput({label, value, onCommit}: {label: string; value: number; onCommit: (v: number) => void}) {
+  const [draft, setDraft] = useState<number | null>(value);
+  const [shown, setShown] = useState(value);
+  if (shown !== value) {
+    // Someone else changed the rate: show the new value.
+    setShown(value);
+    setDraft(value);
+  }
+  const bad = draft === null || !Number.isFinite(draft) || draft <= 0;
   return (
     <NumberInput
       label={label}
       isLabelHidden
       size="sm"
       width={130}
-      value={value}
-      min={0}
+      value={draft}
       isIntegerOnly
       formatValue={inr}
+      status={bad ? {type: 'error', message: 'Must be more than ₹0'} : undefined}
       onChange={v => {
-        if (Number.isFinite(v) && v >= 0 && v !== value) onCommit(v);
+        setDraft(v);
+        if (v !== null && Number.isFinite(v) && v > 0 && v !== value) onCommit(v);
       }}
     />
   );

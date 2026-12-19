@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {seed} from '../src/data/seed.js';
 import {applyOps, keyOf} from '../src/lib/ops.js';
+import {checkChange} from './perms.js';
 
 export const ADMIN = 'Owner / Admin';
 export const ROLES = [ADMIN, 'Front desk', 'Doctor', 'Nurse', 'Billing & TPA desk', 'Pharmacist', 'Lab technician'];
@@ -48,6 +49,10 @@ export function openDb(file) {
       id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL,
       pass TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, created INTEGER NOT NULL, last_login INTEGER
     );
+    -- doc: for a Doctor login, which doctor in the hospital's list this person is (their own OPD queue).
+    CREATE TABLE IF NOT EXISTS created (
+      coll TEXT NOT NULL, key TEXT NOT NULL, username TEXT, PRIMARY KEY (coll, key)
+    );
     CREATE TABLE IF NOT EXISTS otps (
       phone TEXT PRIMARY KEY, code TEXT NOT NULL, expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL
     );
@@ -59,6 +64,12 @@ export function openDb(file) {
       created INTEGER NOT NULL, expires INTEGER NOT NULL
     );
   `);
+  // Older databases: add the doctor link to user accounts.
+  if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'doc')) {
+    db.exec('ALTER TABLE users ADD COLUMN doc TEXT');
+    // The demo's shared "doctor" login is Dr. Meera Kulkarni (D1).
+    db.prepare("UPDATE users SET doc = 'D1' WHERE username = 'doctor' AND name = 'Dr. Meera Kulkarni'").run();
+  }
   return db;
 }
 
@@ -121,6 +132,7 @@ export class Hospital {
     const db = this.db;
     tx(db, () => {
       db.exec('DELETE FROM records');
+      db.exec('DELETE FROM created');
       const ins = db.prepare('INSERT INTO records (coll, key, ord, data) VALUES (?, ?, ?, ?)');
       for (const k of COLLS) (state[k] || []).forEach((item, i) => ins.run(k, keyOf(item), i, JSON.stringify(item)));
       const kv = db.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)');
@@ -144,6 +156,12 @@ export class Hospital {
     if (base !== this.version) throw new HttpError(409, 'Data changed since you loaded it');
     validate(ops, user.role === ADMIN);
     const db = this.db;
+    const who = db.prepare('SELECT username FROM created WHERE coll = ? AND key = ?');
+    try {
+      checkChange(this.state, ops, user, (coll, key) => who.get(coll, key)?.username ?? null);
+    } catch (e) {
+      throw new HttpError(403, e.message);
+    }
     tx(db, () => {
       const upsert = db.prepare(
         'INSERT INTO records (coll, key, ord, data) VALUES (?, ?, ?, ?) ON CONFLICT (coll, key) DO UPDATE SET data = excluded.data',
@@ -154,7 +172,12 @@ export class Hospital {
       for (const [k, c] of Object.entries(ops.c || {})) {
         for (const id of c.del || []) del.run(k, id);
         let next = Number(maxOrd.get(k).m) + 1;
-        for (const item of c.up || []) upsert.run(k, keyOf(item), next++, JSON.stringify(item));
+        const had = new Set((this.state[k] || []).map(keyOf));
+        const mark = db.prepare('INSERT OR IGNORE INTO created (coll, key, username) VALUES (?, ?, ?)');
+        for (const item of c.up || []) {
+          upsert.run(k, keyOf(item), next++, JSON.stringify(item));
+          if (!had.has(keyOf(item))) mark.run(k, keyOf(item), user.username);
+        }
         if (c.order) c.order.forEach((id, i) => setOrd.run(i, k, id));
       }
       const kv = db.prepare('INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)');

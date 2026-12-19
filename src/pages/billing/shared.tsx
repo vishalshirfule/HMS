@@ -1,7 +1,7 @@
 // Billing helpers shared by the bill list, the invoice and the new-bill dialog.
 import {Token} from '@astryxdesign/core/Token';
 import type {Bill, HospitalState, PayMode} from '../../lib/types';
-import {billDue, billGross, billGst, billPaid, billStatus, billTaxable, fmtDayYear, fmtTime, inr, lineTotal, patientOf, payerLabel} from '../../lib/util';
+import {billDue, billGross, billGst, billPaid, billRefund, billStatus, billTaxable, fmtDayYear, fmtTime, inr, lineTotal, patientOf, payerLabel} from '../../lib/util';
 
 export type TokenColor = 'default' | 'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'cyan' | 'blue' | 'purple' | 'pink' | 'gray';
 
@@ -19,6 +19,7 @@ export const inr2 = (n: number) => '₹' + (n || 0).toLocaleString('en-IN', {min
 export function BillStatusToken({bill}: {bill: Bill}) {
   const st = billStatus(bill);
   if (st === 'Due') return <Token label={`Due ${inr(billDue(bill))}`} size="sm" color="red" />;
+  if (st === 'Refund due') return <Token label={`Refund ${inr(billRefund(bill))}`} size="sm" color="orange" />;
   if (st === 'Claim cover') return <Token label="Claim cover" size="sm" color="teal" />;
   return <Token label="Paid" size="sm" color="green" />;
 }
@@ -44,8 +45,8 @@ export function invoiceText(S: HospitalState, b: Bill) {
     ...(b.disc ? [`Discount: −${inr2(b.disc)}`] : []),
     `Total: ${inr2(billGross(b))}`,
     ...(b.cover ? [`Insurer / PM-JAY cover: −${inr2(b.cover)}`] : []),
-    `Paid: ${inr2(billPaid(b))}${b.pays.length ? ` (${b.pays.map(x => `${x.m} ${inr(x.a)}`).join(', ')})` : ''}`,
-    `Balance due: ${inr(billDue(b))}`,
+    `Paid: ${inr2(billPaid(b))}${b.pays.length ? ` (${b.pays.map(x => `${x.refund ? 'Refund ' : ''}${x.m} ${inr(x.a)}`).join(', ')})` : ''}`,
+    billRefund(b) ? `Refund due to patient: ${inr(billRefund(b))}` : `Balance due: ${inr(billDue(b))}`,
   ];
   return lines.join('\n');
 }

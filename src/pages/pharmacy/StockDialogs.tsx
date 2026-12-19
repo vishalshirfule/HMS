@@ -25,7 +25,8 @@ export function GrnDialog({drugId, onClose}: {drugId: string | null; onClose: ()
   const drug = S.drugs.find(d => d.id === id);
   const [qty, setQty] = useState<number | null>(null);
   const [batch, setBatch] = useState('');
-  const [exp, setExp] = useState<string>(addDays(today(), 540));
+  // Blank on purpose: the expiry must be read off the strip, not accepted from a default.
+  const [exp, setExp] = useState<string>('');
   const [mrp, setMrp] = useState<number | null>(drug?.mrp ?? null);
   const [supplier, setSupplier] = useState('');
   const pick = (v: string) => {

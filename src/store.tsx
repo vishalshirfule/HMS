@@ -25,7 +25,7 @@ export type Route = (typeof ROUTES)[number];
 export const ADMIN = 'Owner / Admin';
 export const ROLES: Record<string, Route[]> = {
   [ADMIN]: [...ROUTES],
-  'Front desk': ['dashboard', 'patients', 'opd', 'ipd', 'billing'],
+  'Front desk': ['opd', 'patients', 'ipd', 'billing'],
   Doctor: ['opd', 'ipd', 'patients', 'lab'],
   Nurse: ['ipd', 'patients'],
   'Billing & TPA desk': ['billing', 'claims', 'patients', 'ipd'],
@@ -271,6 +271,7 @@ export function StoreProvider({children}: {children: ReactNode}) {
         showToast({
           body: message,
           uniqueID: 'update',
+          autoHideDuration: 8000,
           endContent: <Button label="Undo" variant="ghost" size="sm" onClick={() => undo()} />,
         });
       flush();

@@ -27,7 +27,9 @@ import {CaseDrawer} from './ipd/CaseDrawer';
 import {DischargeSummaryDialog} from './ipd/DischargeSummaryDialog';
 
 export default function Ipd() {
-  const {S, openPatient} = useStore();
+  const {S, openPatient, role} = useStore();
+  // Admission takes the deposit, so nursing does not admit.
+  const canAdmit = role !== 'Nurse';
   const [show, setShow] = useState('all');
   const [admit, setAdmit] = useState<{key: number; bed?: string} | null>(null);
   const [caseId, setCaseId] = useState<string | null>(null);
@@ -50,13 +52,13 @@ export default function Ipd() {
   });
   const dischargedToday = S.adms.filter(a => a.status === 'Discharged' && a.dis === day);
 
-  const openAdmit = (bed?: string) => setAdmit({key: Date.now(), bed});
+  const openAdmit = (bed?: string) => canAdmit && setAdmit({key: Date.now(), bed});
 
   return (
     <Page
       title="Wards & IPD"
-      subtitle={`${S.wards.length} wards · ${beds.length} beds · tap a bed to open the case or admit`}
-      actions={<Button label="Admit patient" variant="primary" onClick={() => openAdmit()} isDisabled={occ.size >= beds.length} />}>
+      subtitle={`${S.wards.length} wards · ${beds.length} beds · tap a bed to open the case${canAdmit ? ' or admit' : ''}`}
+      actions={canAdmit ? <Button label="Admit patient" variant="primary" onClick={() => openAdmit()} isDisabled={occ.size >= beds.length} /> : undefined}>
       <Grid columns={{minWidth: 180}} gap={4}>
         <Stat
           label="Beds occupied"
@@ -190,7 +192,20 @@ function WardSection({ward, beds, occ, onOpenCase, onAdmit}: {
 }
 
 function BedTile({bed, adm, onOpenCase, onAdmit}: {bed: string; adm?: Admission; onOpenCase: (id: string) => void; onAdmit: (bed: string) => void}) {
-  const {S} = useStore();
+  const {S, role} = useStore();
+  if (!adm && role === 'Nurse')
+    return (
+      <Card variant="muted" padding={3} height="100%">
+        <VStack gap={1}>
+          <Text weight="semibold" hasTabularNumbers>
+            {bed}
+          </Text>
+          <Text type="supporting" color="secondary">
+            Available
+          </Text>
+        </VStack>
+      </Card>
+    );
   if (!adm)
     return (
       <ClickableCard label={`Bed ${bed}, available. Admit a patient`} variant="muted" padding={3} height="100%" onClick={() => onAdmit(bed)}>

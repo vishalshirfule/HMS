@@ -1,5 +1,5 @@
 // The owner's morning view: money, beds, OPD and claims at a glance, and the items that need someone now.
-import {useMemo} from 'react';
+import {useMemo, useState} from 'react';
 import {Bar, BarChart, CartesianGrid, LabelList, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis} from 'recharts';
 import {Grid} from '@astryxdesign/core/Grid';
 import {Button} from '@astryxdesign/core/Button';
@@ -18,6 +18,7 @@ import type {Bill, Claim, HospitalState} from '../lib/types';
 import {
   addDays, allPayments, billGross, bedIds, daysBetween, inr, inrShort, occupiedBeds, parseDay, patientOf, sinceText, sum, today,
 } from '../lib/util';
+import {ClaimDrawer} from './claims/ClaimDrawer';
 import {SERIES, axisInr, axisTick, gridStroke, legendText, tooltipProps} from './dashboard/chartStyle';
 
 const DEPTS = ['OPD', 'IPD', 'Pharmacy', 'Lab'] as const;
@@ -42,6 +43,8 @@ type Attention = {
   tagColor: 'red' | 'orange' | 'blue' | 'gray';
   action: string;
   route: Route;
+  /** Opens this claim's panel here instead of just going to the Claims page. */
+  claim?: string;
 };
 const RANK: Record<Severity, number> = {error: 0, warning: 1, accent: 2};
 const SEVERITY_TEXT: Record<Severity, string> = {error: 'Overdue', warning: 'Due soon', accent: 'To do'};
@@ -53,32 +56,36 @@ function needsAttention(S: HospitalState, now: number, t: string): Attention[] {
   const name = (pid: string) => patientOf(S, pid).name;
 
   for (const c of S.claims) {
+    // IRDAI clocks bind health insurers only; PM-JAY pre-auths follow the scheme's own timelines.
+    const irdai = c.scheme !== 'PM-JAY';
     if (c.stage === 'Pre-auth sent' && c.preT) {
       const m = minutesSince(c.preT, now);
-      const over = m > 60;
+      const over = irdai && m > 60;
       out.push({
         key: 'pa-' + c.id,
         severity: over ? 'error' : 'warning',
         label: `Pre-auth awaiting reply · ${name(c.pid)}`,
-        description: `${c.payer} via ${c.tpa} · sent ${sinceText(c.preT, now)} ago · IRDAI 1-hour cashless clock`,
-        tag: over ? `${minsText(m - 60)} over` : `${60 - m} min left`,
+        description: `${c.payer} via ${c.tpa} · sent ${sinceText(c.preT, now)} ago${irdai ? ' · IRDAI 1-hour cashless clock' : ''}`,
+        tag: !irdai ? `Sent ${sinceText(c.preT, now)} ago` : over ? `${minsText(m - 60)} over` : `${60 - m} min left`,
         tagColor: over ? 'red' : 'orange',
         action: 'Open claim',
         route: 'claims',
+        claim: c.id,
       });
     }
     if (c.stage === 'Discharge approval' && c.disT) {
       const m = minutesSince(c.disT, now);
-      const over = m > 180;
+      const over = irdai && m > 180;
       out.push({
         key: 'da-' + c.id,
         severity: over ? 'error' : 'warning',
         label: `Discharge approval pending · ${name(c.pid)}`,
-        description: `${c.payer} · requested ${sinceText(c.disT, now)} ago · IRDAI 3-hour discharge clock`,
-        tag: over ? `${minsText(m - 180)} over` : `${minsText(180 - m)} left`,
+        description: `${c.payer} · requested ${sinceText(c.disT, now)} ago${irdai ? ' · IRDAI 3-hour discharge clock' : ''}`,
+        tag: !irdai ? `Asked ${sinceText(c.disT, now)} ago` : over ? `${minsText(m - 180)} over` : `${minsText(180 - m)} left`,
         tagColor: over ? 'red' : 'orange',
         action: 'Open claim',
         route: 'claims',
+        claim: c.id,
       });
     }
     if (c.stage === 'Query raised') {
@@ -92,6 +99,7 @@ function needsAttention(S: HospitalState, now: number, t: string): Attention[] {
         tagColor: 'orange',
         action: 'Reply',
         route: 'claims',
+        claim: c.id,
       });
     }
   }
@@ -179,6 +187,7 @@ const BUCKETS = [
 
 export default function Dashboard() {
   const {S, go, now} = useStore();
+  const [claimId, setClaimId] = useState<string | null>(null);
   const t = today();
   const month = t.slice(0, 7);
 
@@ -333,7 +342,7 @@ export default function Dashboard() {
                   endContent={
                     <HStack gap={2} vAlign="center">
                       <Token label={a.tag} size="sm" color={a.tagColor} />
-                      <Button label={a.action} size="sm" onClick={() => go(a.route)} />
+                      <Button label={a.action} size="sm" onClick={() => (a.claim ? setClaimId(a.claim) : go(a.route))} />
                     </HStack>
                   }
                 />
@@ -490,6 +499,7 @@ export default function Dashboard() {
           ]}
         />
       </Panel>
+      <ClaimDrawer claimId={claimId} onClose={() => setClaimId(null)} />
     </Page>
   );
 }

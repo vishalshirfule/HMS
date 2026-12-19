@@ -17,7 +17,7 @@ import {MagnifyingGlassIcon} from '@heroicons/react/24/outline';
 import {DropdownMenu, DropdownMenuItem} from '@astryxdesign/core/DropdownMenu';
 import {useStore} from '../store';
 import {Page, Stat} from '../components/Page';
-import {billGross, fmtDay, inr, sinceText, sum, today} from '../lib/util';
+import {billGross, fmtDay, fmtDayYear, inr, sinceText, sum, today} from '../lib/util';
 import {daysToExpiry, inr2, isExpired, isLow, isNearExpiry} from './pharmacy/helpers';
 import {AdjustDialog, GrnDialog} from './pharmacy/StockDialogs';
 import {DispenseQueue} from './pharmacy/DispenseQueue';
@@ -116,11 +116,11 @@ export default function Pharmacy() {
                 header: 'Expiry',
                 renderCell: d =>
                   isExpired(d) ? (
-                    <Token label={`Expired ${fmtDay(d.exp)}`} size="sm" color="red" />
+                    <Token label={`Expired ${fmtDayYear(d.exp)}`} size="sm" color="red" />
                   ) : isNearExpiry(d) ? (
-                    <Token label={`${fmtDay(d.exp)} · ${daysToExpiry(d)} d`} size="sm" color="orange" />
+                    <Token label={`${fmtDayYear(d.exp)} · ${daysToExpiry(d)} d`} size="sm" color="orange" />
                   ) : (
-                    fmtDay(d.exp)
+                    fmtDayYear(d.exp)
                   ),
               },
               {

@@ -43,6 +43,9 @@ export function RegisterPatientDialog({isOpen, onOpenChange, onDone}: {isOpen: b
   const set = (k: keyof typeof blank) => (v: string | number | null) => setF(x => ({...x, [k]: v}));
   const abhaDigits = f.abha.replace(/\D/g, '');
   const canSave = f.name.trim().length > 1 && f.age !== null && f.phone.replace(/\D/g, '').length >= 10;
+  // Family members often share a number, so this warns rather than blocks.
+  const digits = f.phone.replace(/\D/g, '').slice(-10);
+  const samePhone = digits.length === 10 ? S.patients.filter(p => p.phone.replace(/\D/g, '').slice(-10) === digits) : [];
 
   const verify = () => {
     // Simulated ABDM sandbox lookup: any 14-digit number verifies.
@@ -88,7 +91,17 @@ export function RegisterPatientDialog({isOpen, onOpenChange, onDone}: {isOpen: b
           </HStack>
           <HStack gap={3} wrap="wrap">
             <StackItem size="fill">
-              <TextInput label="Mobile" type="tel" value={f.phone} onChange={set('phone')} />
+              <TextInput
+                label="Mobile"
+                type="tel"
+                value={f.phone}
+                onChange={set('phone')}
+                status={
+                  samePhone.length
+                    ? {type: 'warning', message: `Already registered to ${samePhone.slice(0, 2).map(p => `${p.name} (${p.id})`).join(', ')}${samePhone.length > 2 ? ` and ${samePhone.length - 2} more` : ''}. Check it is not the same person.`}
+                    : undefined
+                }
+              />
             </StackItem>
             <StackItem size="fill">
               <TextInput label="Area" value={f.area} onChange={set('area')} isOptional />

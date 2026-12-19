@@ -18,20 +18,21 @@ import {StackItem} from '@astryxdesign/core/Stack';
 import {nextId, useStore} from '../../store';
 import {PatientPicker, RegisterPatientDialog} from '../../components/PatientForms';
 import type {Admission, Claim, PayMode} from '../../lib/types';
-import {bedIds, inr, occupiedBeds, patientOf, payerColor, payerLabel, today, wardOfBed} from '../../lib/util';
+import {bedFitsSex, bedIds, inr, occupiedBeds, patientOf, payerColor, payerLabel, today, wardOfBed} from '../../lib/util';
 import {DOC_KEYS} from './common';
 
 const estimateFor = (rate: number, payer: string) => (payer === 'Insurance' ? Math.round((rate * 2.2) / 100) * 100 : rate);
 
 export function AdmitDialog({initialBed, onClose, onAdmitted}: {initialBed?: string; onClose: () => void; onAdmitted: (ip: string) => void}) {
-  const {S, update} = useStore();
+  const {S, update, me} = useStore();
   const occ = occupiedBeds(S);
   const admittedPids = new Set([...occ.values()].map(a => a.pid));
   const freeBeds = bedIds(S).filter(b => !occ.has(b));
 
   const [pid, setPid] = useState<string | null>(null);
   const [bed, setBed] = useState<string | null>(initialBed && freeBeds.includes(initialBed) ? initialBed : null);
-  const [doc, setDoc] = useState<string>(S.doctors[0]?.id ?? '');
+  // No default consultant: it must be chosen (or comes from the patient's last OPD visit).
+  const [doc, setDoc] = useState<string>('');
   const [dx, setDx] = useState('');
   const [deposit, setDeposit] = useState<number | null>(10000);
   const [mode, setMode] = useState<PayMode>('UPI');
@@ -49,6 +50,7 @@ export function AdmitDialog({initialBed, onClose, onAdmitted}: {initialBed?: str
   const pickPatient = (id: string) => {
     setPid(id);
     const pt = S.patients.find(x => x.id === id);
+    if (pt && bed && !bedFitsSex(bed, pt.sex)) setBed(null);
     // Default the consultant to whoever saw the patient most recently in OPD.
     const last = S.visits.filter(v => v.pid === id && v.dx).sort((a, b) => b.t - a.t)[0];
     if (last) {
@@ -76,7 +78,7 @@ export function AdmitDialog({initialBed, onClose, onAdmitted}: {initialBed?: str
       const day = today();
       const a: Admission = {
         id: nextId(d, 'ip', 'IP'), pid: p.id, bed, doc, dx: dx.trim(), adm: day, admT: t, status: 'Admitted', payer: p.payer,
-        notes: [{t, by: 'Admission desk', txt: `Admitted to ${bed}`}], charges: [], deps: [],
+        notes: [{t, by: me.name, txt: `Admitted to ${bed}`}], charges: [], deps: [], rate: wardOfBed(d, bed)?.rate,
       };
       if (!insured && deposit && deposit > 0) a.deps.push({a: deposit, m: mode, t, day});
       if (insured && pk) a.days = pk.days;
@@ -134,7 +136,7 @@ export function AdmitDialog({initialBed, onClose, onAdmitted}: {initialBed?: str
                     .map(w => ({
                       type: 'section' as const,
                       title: `${w.name} · ${inr(w.rate)}/day`,
-                      options: freeBeds.filter(b => b.startsWith(w.id + '-')).map(b => ({value: b, label: b})),
+                      options: freeBeds.filter(b => b.startsWith(w.id + '-') && (!p || bedFitsSex(b, p.sex))).map(b => ({value: b, label: b})),
                     }))
                     .filter(s => s.options.length)}
                 />
@@ -143,7 +145,8 @@ export function AdmitDialog({initialBed, onClose, onAdmitted}: {initialBed?: str
                 <Selector
                   label="Consultant"
                   width="100%"
-                  value={doc}
+                  placeholder="Choose the consultant"
+                  value={doc || undefined}
                   onChange={v => v && setDoc(v)}
                   options={S.doctors.map(d => ({value: d.id, label: d.name, description: d.dept}))}
                 />

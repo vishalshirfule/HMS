@@ -41,11 +41,15 @@ export const billGst = (b: Bill) => sum(b.items.map(x => (x.q * x.r * x.g) / 100
 export const billPaid = (b: Bill) => sum(b.pays.map(p => p.a));
 /** What the patient still owes (insurer/PM-JAY cover excluded). */
 export const billDue = (b: Bill) => Math.max(0, Math.round(billGross(b) - (b.cover || 0) - billPaid(b)));
-export const billStatus = (b: Bill) => (billDue(b) > 0 ? 'Due' : b.cover > 0 ? 'Claim cover' : 'Paid');
+/** What the hospital owes back to the patient: payments (usually deposits) above what they owe. */
+export const billRefund = (b: Bill) => Math.max(0, Math.round(billPaid(b) - (billGross(b) - (b.cover || 0))));
+export const billStatus = (b: Bill) => (billDue(b) > 0 ? 'Due' : billRefund(b) > 0 ? 'Refund due' : b.cover > 0 ? 'Claim cover' : 'Paid');
 
 /** GST on room rent: 5% for non-ICU rooms above ₹5,000 a day, else exempt. */
 export const roomGst = (w: Ward) => (!w.icu && w.rate > 5000 ? 5 : 0);
 export const wardOfBed = (S: HospitalState, bed: string) => S.wards.find(w => w.id === bed.split('-')[0]);
+/** Single-sex general wards: the male ward (GM) takes men, the female ward (GF) takes women. */
+export const bedFitsSex = (bed: string, sex: 'M' | 'F') => !(bed.startsWith('GM-') && sex === 'F') && !(bed.startsWith('GF-') && sex === 'M');
 export const bedIds = (S: HospitalState) => S.wards.flatMap(w => Array.from({length: w.n}, (_, i) => `${w.id}-${pad(i + 1)}`));
 export const occupiedBeds = (S: HospitalState) => new Map(S.adms.filter(a => a.status === 'Admitted').map(a => [a.bed, a]));
 /** Days of stay, counting the admission day (admitted today = day 1). */
@@ -55,7 +59,9 @@ export const stayDays = (a: Admission, end = today()) => Math.max(1, daysBetween
 export const admissionLines = (S: HospitalState, a: Admission) => {
   const w = wardOfBed(S, a.bed);
   const days = stayDays(a);
-  const lines = w ? [{d: `${w.name} room rent × ${days} days`, q: days, r: w.rate, g: roomGst(w)}] : [];
+  // The rate fixed at admission/transfer; older records without one use the ward's current rate.
+  const rate = a.rate ?? w?.rate ?? 0;
+  const lines = w ? [{d: `${w.name} room rent × ${days} days`, q: days, r: rate, g: roomGst({...w, rate})}] : [];
   // One line per tariff code; daily items at one rate keep qty x rate, varying amounts collapse to one total.
   const grouped = new Map<string, {d: string; q: number; total: number; rates: Set<number>}>();
   for (const c of a.charges) {

@@ -36,21 +36,25 @@ export function ConsultDialog({visit, onClose, onSaved}: {visit: Visit; onClose:
 
   const [bp, setBp] = useState('');
   const [pulse, setPulse] = useState<number | null>(null);
-  const [temp, setTemp] = useState('98.6');
-  const [spo2, setSpo2] = useState<number | null>(98);
-  const [wt, setWt] = useState<number | null>(prev?.vitals?.wt ?? null);
+  // Vitals start empty: only values actually measured go on the record.
+  const [temp, setTemp] = useState('');
+  const [spo2, setSpo2] = useState<number | null>(null);
+  const [wt, setWt] = useState<number | null>(null);
   const [complaint, setComplaint] = useState(visit.complaint);
   const [dx, setDx] = useState('');
   const [rows, setRows] = useState<Row[]>([blankRow()]);
   const [tests, setTests] = useState<string[]>([]);
-  const [advice, setAdvice] = useState('Plenty of oral fluids. Review if symptoms persist.');
+  const [advice, setAdvice] = useState('');
   const [follow, setFollow] = useState('7');
   const [admit, setAdmit] = useState(false);
 
   const setRow = (key: number, patch: Partial<Row>) => setRows(rs => rs.map(r => (r.key === key ? {...r, ...patch} : r)));
   const rx: RxLine[] = rows.filter(r => r.drug).map(r => ({drug: r.drug as string, dose: r.dose, days: r.days || 1}));
   const testTotal = tests.reduce((s, c) => s + (S.tests.find(t => t.code === c)?.price ?? 0), 0);
-  const canSave = dx.trim().length > 1;
+  const tempBad = temp.trim() !== '' && !(/^\d{2,3}(\.\d)?$/.test(temp.trim()) && Number(temp) >= 90 && Number(temp) <= 110);
+  const bpBad = bp.trim() !== '' && !/^\d{2,3}\/\d{2,3}$/.test(bp.trim());
+  const canSave = dx.trim().length > 1 && !tempBad && !bpBad;
+  const saveHint = dx.trim().length < 2 ? 'Enter a diagnosis to save' : tempBad || bpBad ? 'Fix the vitals marked in red' : '';
   const close = (o: boolean) => !o && onClose();
 
   const copyLast = () => {
@@ -80,11 +84,12 @@ export function ConsultDialog({visit, onClose, onSaved}: {visit: Visit; onClose:
       if (follow !== 'none') v.followUp = addDays(day, Number(follow));
       else delete v.followUp;
       if (tests.length) {
+        const billId = nextId(d, 'bn', 'B');
         for (const code of tests) {
-          d.labs.unshift({id: nextId(d, 'lab', 'L'), day, t, pid: v.pid, test: code, doc: v.doc, src: 'OPD', status: 'Ordered'});
+          d.labs.unshift({id: nextId(d, 'lab', 'L'), day, t, pid: v.pid, test: code, doc: v.doc, src: 'OPD', status: 'Ordered', bill: billId});
         }
         d.bills.unshift({
-          id: nextId(d, 'bn', 'B'), day, t, kind: 'Lab', pid: v.pid, disc: 0, cover: 0, pays: [], ref: v.id,
+          id: billId, day, t, kind: 'Lab', pid: v.pid, disc: 0, cover: 0, pays: [], ref: v.id,
           items: tests.map(code => {
             const lt = S.tests.find(x => x.code === code);
             return {d: lt?.name ?? code, q: 1, r: lt?.price ?? 0, g: 0};
@@ -116,11 +121,26 @@ export function ConsultDialog({visit, onClose, onSaved}: {visit: Visit; onClose:
         <VStack gap={2}>
           <Heading level={3}>Vitals</Heading>
           <Grid columns={{minWidth: 140}} gap={3}>
-            <TextInput label="BP (mmHg)" placeholder="120/80" value={bp} onChange={setBp} />
+            <TextInput label="BP (mmHg)" placeholder="e.g. 120/80" value={bp} onChange={setBp} status={bpBad ? {type: 'error', message: 'Write it as 120/80'} : undefined} />
             <NumberInput label="Pulse" units="bpm" value={pulse} onChange={setPulse} min={20} max={220} isIntegerOnly />
-            <TextInput label="Temp (°F)" value={temp} onChange={setTemp} inputMode="decimal" />
+            <TextInput
+              label="Temp (°F)"
+              placeholder="e.g. 98.6"
+              value={temp}
+              onChange={setTemp}
+              inputMode="decimal"
+              status={tempBad ? {type: 'error', message: 'A number from 90 to 110'} : undefined}
+            />
             <NumberInput label="SpO2" units="%" value={spo2} onChange={setSpo2} min={50} max={100} isIntegerOnly />
-            <NumberInput label="Weight" units="kg" value={wt} onChange={setWt} min={1} max={250} />
+            <NumberInput
+              label="Weight"
+              units="kg"
+              value={wt}
+              onChange={setWt}
+              min={1}
+              max={250}
+              placeholder={prev?.vitals?.wt ? `Last ${prev.vitals.wt}` : undefined}
+            />
           </Grid>
         </VStack>
 
@@ -200,7 +220,7 @@ export function ConsultDialog({visit, onClose, onSaved}: {visit: Visit; onClose:
         </VStack>
 
         <Divider />
-        <TextArea label="Advice" value={advice} onChange={setAdvice} rows={2} />
+        <TextArea label="Advice" placeholder="e.g. Plenty of oral fluids. Review if symptoms persist." value={advice} onChange={setAdvice} rows={2} />
         <HStack gap={6} wrap="wrap" vAlign="start">
           <VStack gap={1}>
             <SegmentedControl label="Follow-up" value={follow} onChange={setFollow}>
@@ -218,7 +238,7 @@ export function ConsultDialog({visit, onClose, onSaved}: {visit: Visit; onClose:
         <HStack gap={2} hAlign="end" vAlign="center" wrap="wrap">
           <StackItem size="fill">
             <Text type="supporting" color="secondary">
-              Shared with the patient on WhatsApp (simulated){p.abha ? ' and linked to ABHA' : ''}.
+              {saveHint || `Shared with the patient on WhatsApp (simulated)${p.abha ? ' and linked to ABHA' : ''}.`}
             </Text>
           </StackItem>
           <Button label="Cancel" variant="ghost" onClick={onClose} />

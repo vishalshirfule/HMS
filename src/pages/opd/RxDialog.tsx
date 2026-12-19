@@ -13,6 +13,7 @@ import {StackItem} from '@astryxdesign/core/Stack';
 import {useStore} from '../../store';
 import type {Visit} from '../../lib/types';
 import {doctorOf, fmtDayYear, fmtTime, patientOf} from '../../lib/util';
+import {printDialogOf} from '../../lib/print';
 import {DOSE_TEXT, doseQty} from './common';
 import {copyText, DocField, Letterhead, letterheadText} from './printable';
 
@@ -119,7 +120,8 @@ export function RxDialog({visit: v, onClose}: {visit: Visit; onClose: () => void
         </Card>
         <HStack gap={2} hAlign="end" wrap="wrap">
           <Button label="Close" variant="ghost" onClick={onClose} />
-          <Button label="Copy text" variant="primary" onClick={() => copyText(text, notify, 'Prescription')} />
+          <Button label="Copy text" onClick={() => copyText(text, notify, 'Prescription')} />
+          <Button label="Print" variant="primary" onClick={e => printDialogOf(e.currentTarget as Element, `Prescription · ${p.name}`)} />
         </HStack>
       </VStack>
     </Dialog>

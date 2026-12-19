@@ -17,9 +17,10 @@ import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/Segment
 import {useStore} from '../../store';
 import type {Bill, PayMode} from '../../lib/types';
 import {
-  ageSex, billDue, billGross, billGst, billPaid, billTaxable, claimOf, fmtDay, fmtDayYear, fmtTime, inr, lineTotal, patientOf, payerLabel, today,
+  ageSex, billDue, billGross, billGst, billPaid, billRefund, billTaxable, claimOf, fmtDay, fmtDayYear, fmtTime, inr, lineTotal, patientOf, payerLabel, today,
 } from '../../lib/util';
 import {BillStatusToken, MODES, inr2, invoiceText, kindColor, modeColor} from './shared';
+import {printDialogOf} from '../../lib/print';
 
 function TotalRow({label, value, isStrong}: {label: string; value: string; isStrong?: boolean}) {
   return (
@@ -37,6 +38,7 @@ function TotalRow({label, value, isStrong}: {label: string; value: string; isStr
 export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose: () => void}) {
   const {S, update, notify} = useStore();
   const [isCollectOpen, setIsCollectOpen] = useState(false);
+  const [isRefund, setIsRefund] = useState(false);
   const [amount, setAmount] = useState<number | null>(null);
   const [mode, setMode] = useState<PayMode>('UPI');
   const b = billId ? S.bills.find(x => x.id === billId) : undefined;
@@ -45,19 +47,22 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
   const p = patientOf(S, b.pid);
   const gst = billGst(b);
   const due = billDue(b);
+  const refund = billRefund(b);
+  const limit = isRefund ? refund : due;
   const claim = claimOf(S, b.claim);
   const rows = b.items.map((x, i) => ({...x, id: String(i + 1), taxable: x.q * x.r, gstAmt: (x.q * x.r * x.g) / 100, total: lineTotal(x.q, x.r, x.g)}));
 
-  const openCollect = () => {
-    setAmount(due);
-    setMode('UPI');
+  const openCollect = (refunding: boolean) => {
+    setIsRefund(refunding);
+    setAmount(refunding ? refund : due);
+    setMode(refunding ? 'Cash' : 'UPI');
     setIsCollectOpen(true);
   };
   const collect = () => {
     const a = Math.round(amount || 0);
-    update(`Collected ${inr(a)} by ${mode} on ${b.id}`, d => {
+    update(isRefund ? `Refunded ${inr(a)} by ${mode} on ${b.id}` : `Collected ${inr(a)} by ${mode} on ${b.id}`, d => {
       const bill = d.bills.find(x => x.id === b.id);
-      bill?.pays.push({a, m: mode, t: Date.now(), day: today()});
+      bill?.pays.push(isRefund ? {a: -a, m: mode, t: Date.now(), day: today(), refund: true} : {a, m: mode, t: Date.now(), day: today()});
     });
     setIsCollectOpen(false);
   };
@@ -69,7 +74,7 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
       notify('Copy is blocked in this browser');
     }
   };
-  const tooMuch = (amount || 0) > due;
+  const tooMuch = (amount || 0) > limit;
 
   return (
     <>
@@ -146,7 +151,7 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
                 {b.pays.length ? (
                   b.pays.map((x, i) => (
                     <HStack key={i} gap={2} vAlign="center">
-                      <Token label={x.m} size="sm" color={modeColor(x.m)} />
+                      <Token label={x.refund ? `Refund · ${x.m}` : x.m} size="sm" color={x.refund ? 'orange' : modeColor(x.m)} />
                       <StackItem size="fill">
                         <Text type="supporting" color="secondary">
                           {fmtDay(x.day)}, {fmtTime(x.t)}
@@ -179,9 +184,9 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
                 <Divider />
                 <TotalRow label="Invoice total" value={inr2(billGross(b))} isStrong />
                 {b.cover ? <TotalRow label={p.payer === 'PM-JAY' ? 'PM-JAY cover' : 'Insurer cover'} value={`−${inr2(b.cover)}`} /> : null}
-                <TotalRow label="Paid" value={`−${inr2(billPaid(b))}`} />
+                <TotalRow label="Paid (net of refunds)" value={`−${inr2(billPaid(b))}`} />
                 <Divider />
-                <TotalRow label="Balance due" value={inr(due)} isStrong />
+                {refund > 0 ? <TotalRow label="Refund due to patient" value={inr(refund)} isStrong /> : <TotalRow label="Balance due" value={inr(due)} isStrong />}
               </VStack>
             </StackItem>
           </HStack>
@@ -193,16 +198,22 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
                 WhatsApp sending is simulated in this demo.
               </Text>
             </StackItem>
+            <Button label="Print" onClick={e => printDialogOf(e.currentTarget as Element, `${b.id} · ${p.name}`)} />
             <Button label="Copy as text" onClick={copy} />
             <Button label="Send on WhatsApp" onClick={() => notify(`Invoice ${b.id} sent to ${p.phone} on WhatsApp (simulated)`)} />
-            {due > 0 ? <Button label="Collect payment" variant="primary" onClick={openCollect} /> : null}
+            {due > 0 ? <Button label="Collect payment" variant="primary" onClick={() => openCollect(false)} /> : null}
+            {refund > 0 ? <Button label={`Refund ${inr(refund)}`} variant="primary" onClick={() => openCollect(true)} /> : null}
           </HStack>
         </VStack>
       </Dialog>
 
       <Dialog isOpen={isCollectOpen} onOpenChange={setIsCollectOpen} width={440} purpose="form">
         <VStack gap={4}>
-          <DialogHeader title="Collect payment" subtitle={`${b.id} · ${p.name} · due ${inr(due)}`} onOpenChange={setIsCollectOpen} />
+          <DialogHeader
+            title={isRefund ? 'Refund to patient' : 'Collect payment'}
+            subtitle={`${b.id} · ${p.name} · ${isRefund ? `refund due ${inr(refund)}` : `due ${inr(due)}`}`}
+            onOpenChange={setIsCollectOpen}
+          />
           <FormLayout>
             <NumberInput
               label="Amount"
@@ -211,7 +222,7 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
               min={1}
               units="₹"
               hasAutoFocus
-              status={tooMuch ? {type: 'error', message: `More than the balance due of ${inr(due)}`} : undefined}
+              status={tooMuch ? {type: 'error', message: isRefund ? `More than the refund due of ${inr(refund)}` : `More than the balance due of ${inr(due)}`} : undefined}
             />
             <VStack gap={1}>
               <Text type="label">Mode</Text>
@@ -222,7 +233,7 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
               </SegmentedControl>
             </VStack>
           </FormLayout>
-          {mode === 'UPI' ? (
+          {mode === 'UPI' && !isRefund ? (
             <Banner
               status="info"
               title="UPI collect request simulated"
@@ -232,7 +243,7 @@ export function InvoiceDialog({billId, onClose}: {billId: string | null; onClose
           ) : null}
           <HStack gap={2} hAlign="end">
             <Button label="Cancel" variant="ghost" onClick={() => setIsCollectOpen(false)} />
-            <Button label={`Record ${inr(amount || 0)}`} variant="primary" onClick={collect} isDisabled={!amount || amount <= 0 || tooMuch} />
+            <Button label={isRefund ? `Record refund ${inr(amount || 0)}` : `Record ${inr(amount || 0)}`} variant="primary" onClick={collect} isDisabled={!amount || amount <= 0 || tooMuch} />
           </HStack>
         </VStack>
       </Dialog>

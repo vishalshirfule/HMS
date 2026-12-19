@@ -138,6 +138,8 @@ export default function Users() {
 }
 
 function UserDialog({user, roles, isSelf, onClose, onSaved}: {user: User | null; roles: string[]; isSelf: boolean; onClose: () => void; onSaved: (msg: string) => void}) {
+  const {S} = useStore();
+  const [doc, setDoc] = useState<string>(user?.doc ?? '');
   const [name, setName] = useState(user?.name ?? '');
   const [username, setUsername] = useState(user?.username ?? '');
   const [role, setRole] = useState(user?.role ?? roles[1] ?? '');
@@ -149,7 +151,8 @@ function UserDialog({user, roles, isSelf, onClose, onSaved}: {user: User | null;
   const isNew = !user;
   const badUsername = isNew && username.length > 0 && !/^[a-z0-9._-]{3,32}$/.test(username);
   const shortPassword = password.length > 0 && password.length < 8;
-  const canSave = !isBusy && name.trim() && role && (!isNew || (/^[a-z0-9._-]{3,32}$/.test(username) && password.length >= 8)) && !shortPassword;
+  const needsDoc = role === 'Doctor';
+  const canSave = !isBusy && name.trim() && role && (!needsDoc || !!doc) && (!isNew || (/^[a-z0-9._-]{3,32}$/.test(username) && password.length >= 8)) && !shortPassword;
 
   const save = async () => {
     if (!canSave) return;
@@ -157,10 +160,10 @@ function UserDialog({user, roles, isSelf, onClose, onSaved}: {user: User | null;
     setError('');
     try {
       if (isNew) {
-        await api('/users', {method: 'POST', body: {username, name: name.trim(), role, password}});
+        await api('/users', {method: 'POST', body: {username, name: name.trim(), role, password, doc: needsDoc ? doc : null}});
         onSaved(`Added ${name.trim()} (${role})`);
       } else {
-        const body: Record<string, unknown> = {name: name.trim(), role, active: isActive};
+        const body: Record<string, unknown> = {name: name.trim(), role, active: isActive, doc: needsDoc ? doc : null};
         if (password) body.password = password;
         await api(`/users/${user.id}`, {method: 'PATCH', body});
         onSaved(`Saved ${name.trim()}${password ? '; their password was reset and they were signed out' : ''}`);
@@ -192,6 +195,22 @@ function UserDialog({user, roles, isSelf, onClose, onSaved}: {user: User | null;
             />
           ) : null}
           <Selector label="Role" value={role} onChange={v => v && setRole(v)} options={roles} width="100%" isDisabled={isSelf} />
+          {needsDoc ? (
+            <Selector
+              label="Which doctor is this?"
+              description="Their OPD queue opens on this doctor's patients, and the activity log shows who they are."
+              placeholder="Choose the doctor"
+              value={doc || undefined}
+              onChange={v => {
+                if (!v) return;
+                setDoc(v);
+                const d = S.doctors.find(x => x.id === v);
+                if (d && !name.trim()) setName(d.name);
+              }}
+              options={S.doctors.map(d => ({value: d.id, label: d.name, description: d.dept}))}
+              width="100%"
+            />
+          ) : null}
           <TextInput
             label={isNew ? 'Password' : 'New password'}
             type="password"

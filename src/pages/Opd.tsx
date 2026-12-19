@@ -32,8 +32,9 @@ const STATUS_ORDER: Record<Visit["status"], number> = {
 };
 
 export default function Opd() {
-  const { S, update, openPatient, now } = useStore();
-  const [doc, setDoc] = useState("all");
+  const { S, update, openPatient, now, me } = useStore();
+  // A doctor login linked to a doctor opens on their own queue; they can still switch to all doctors.
+  const [doc, setDoc] = useState(me.role === "Doctor" && me.doc && S.doctors.some((d) => d.id === me.doc) ? me.doc : "all");
   const [status, setStatus] = useState("active");
   const [isNewOpen, setIsNewOpen] = useState(false);
   const [consultId, setConsultId] = useState<string | null>(null);

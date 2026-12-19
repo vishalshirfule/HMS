@@ -26,7 +26,7 @@ import {FormLayout} from '@astryxdesign/core/FormLayout';
 import {PatientLink} from '../../components/PatientLink';
 import {useStore} from '../../store';
 import type {Claim, HospitalState} from '../../lib/types';
-import {fmtDay, fmtDayYear, fmtTime, inr, patientOf, payerColor, today, ymd} from '../../lib/util';
+import {billGross, fmtDay, fmtDayYear, fmtTime, inr, patientOf, payerColor, today, ymd} from '../../lib/util';
 import {REASONS, admOf, fhirClaim, irdaiClock, pkgOf, prettyLog, stageColor} from './shared';
 
 type Action = 'approve' | 'query' | 'reply' | 'enhance' | 'discharge' | 'final' | 'settle' | null;
@@ -51,6 +51,10 @@ export function ClaimDrawer({claimId, onClose}: {claimId: string | null; onClose
   const p = patientOf(S, c.pid);
   const a = admOf(S, c);
   const pk = pkgOf(S, c);
+  // A claim is filed only after discharge, against the final bill.
+  const finalBill = S.bills.find(b => b.claim === c.id) || S.bills.find(b => b.kind === 'IPD' && b.ref === c.ip);
+  const stillAdmitted = a?.status === 'Admitted';
+  const canFile = !stillAdmitted && !!finalBill;
   const clock = irdaiClock(c, now);
   const docKeys = Object.keys(c.docs);
   const ready = docKeys.filter(k => c.docs[k]).length;
@@ -93,6 +97,9 @@ export function ClaimDrawer({claimId, onClose}: {claimId: string | null; onClose
           if (!cl.approved) {
             cl.stage = 'Pre-auth sent';
             cl.preT = Date.now();
+          } else if (stillAdmitted) {
+            // A query during the stay goes back to the approved pre-auth; the claim is filed after discharge.
+            cl.stage = 'Pre-auth approved';
           } else {
             cl.stage = 'Claim submitted';
             cl.sub = cl.sub || today();
@@ -208,7 +215,13 @@ export function ClaimDrawer({claimId, onClose}: {claimId: string | null; onClose
                           value={amount}
                           onChange={setAmount}
                           hasAutoFocus
-                          description={action === 'settle' ? `Approved ${inr(c.approved || c.est)}. Any shortfall is recorded as a deduction.` : `Estimate ${inr(c.est)}`}
+                          description={
+                            action === 'settle'
+                              ? `Approved ${inr(c.approved || c.est)}. Any shortfall is recorded as a deduction.`
+                              : action === 'final' && finalBill
+                                ? `Final bill ${finalBill.id}: ${inr(billGross(finalBill))} · estimate ${inr(c.est)}`
+                                : `Estimate ${inr(c.est)}`
+                          }
                           status={overApproved ? {type: 'error', message: 'More than the approved amount'} : undefined}
                         />
                       ) : null}
@@ -256,7 +269,16 @@ export function ClaimDrawer({claimId, onClose}: {claimId: string | null; onClose
                           <Button label="Request enhancement" onClick={() => start('enhance')} />
                         </>
                       ) : null}
-                      {c.stage === 'Discharge approval' ? <Button label="Record final approval" variant="primary" onClick={() => start('final')} /> : null}
+                      {c.stage === 'Discharge approval' ? (
+                        <Button label="Record final approval" variant="primary" onClick={() => start('final')} isDisabled={!canFile} />
+                      ) : null}
+                      {c.stage === 'Discharge approval' && !canFile ? (
+                        <Text type="supporting" color="secondary">
+                          {stillAdmitted
+                            ? 'The patient is still admitted. Discharge from Wards & IPD first: that raises the final bill the claim is filed against.'
+                            : 'No final bill found for this admission yet.'}
+                        </Text>
+                      ) : null}
                       {c.stage === 'Claim submitted' ? (
                         <>
                           <Button label="Record settlement" variant="primary" onClick={() => start('settle')} />

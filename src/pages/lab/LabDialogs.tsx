@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import {Dialog, DialogHeader} from '@astryxdesign/core/Dialog';
 import {FormLayout} from '@astryxdesign/core/FormLayout';
-import {NumberInput} from '@astryxdesign/core/NumberInput';
+import {TextInput} from '@astryxdesign/core/TextInput';
 import {Selector} from '@astryxdesign/core/Selector';
 import {CheckboxInput} from '@astryxdesign/core/CheckboxInput';
 import {SegmentedControl, SegmentedControlItem} from '@astryxdesign/core/SegmentedControl';
@@ -21,22 +21,26 @@ import {nextId, useStore} from '../../store';
 import {PatientPicker} from '../../components/PatientForms';
 import type {Bill, LabOrder, PayMode} from '../../lib/types';
 import {ageSex, doctorOf, fmtDayYear, fmtTime, inr, occupiedBeds, patientOf, sum, today, ymd} from '../../lib/util';
+import {printDialogOf} from '../../lib/print';
 import {flagOf, fmtRange, fmtVal, type LabOrderWithSample} from './helpers';
 
-/** One NumberInput per parameter, with the reference range and a live High/Low flag. */
+/** Plain numbers only: "9.5" passes; "9.5x" or "1O.2" (letter O) do not. */
+const NUM = /^\d+(\.\d+)?$/;
+
+/** One text box per parameter, with the reference range and a live High/Low flag. */
 export function ResultsDialog({orderId, onClose}: {orderId: string; onClose: () => void}) {
   const {S, update} = useStore();
   const o = S.labs.find(x => x.id === orderId);
   const test = S.tests.find(t => t.code === o?.test);
-  const [vals, setVals] = useState<Record<string, number | null>>(() =>
-    Object.fromEntries((test?.p || []).map(([n]) => [n, o?.res?.[n] ?? null])),
+  const [vals, setVals] = useState<Record<string, string>>(() =>
+    Object.fromEntries((test?.p || []).map(([n]) => [n, o?.res?.[n] !== undefined ? String(o.res[n]) : ''])),
   );
   if (!o || !test) return null;
   const p = patientOf(S, o.pid);
-  const complete = test.p.every(([n]) => vals[n] !== null && vals[n] !== undefined);
+  const complete = test.p.every(([n]) => NUM.test((vals[n] || '').trim()));
 
   const save = () => {
-    const res = Object.fromEntries(test.p.map(([n]) => [n, vals[n] as number]));
+    const res = Object.fromEntries(test.p.map(([n]) => [n, Number(vals[n].trim())]));
     update(`Results entered for ${o.id} · ${test.name}`, d => {
       const x = d.labs.find(y => y.id === o.id);
       if (!x) return;
@@ -52,20 +56,19 @@ export function ResultsDialog({orderId, onClose}: {orderId: string; onClose: () 
         <DialogHeader title={`Enter results · ${test.name}`} subtitle={`${o.id} · ${p.name} · ${ageSex(p)}`} onOpenChange={x => !x && onClose()} />
         <FormLayout>
           {test.p.map(([n, unit, lo, hi], i) => {
-            const v = vals[n];
-            const f = flagOf(v, lo, hi);
+            const raw = (vals[n] || '').trim();
+            const bad = raw !== '' && !NUM.test(raw);
+            const f = raw && !bad ? flagOf(Number(raw), lo, hi) : null;
             return (
-              <NumberInput
+              <TextInput
                 key={n}
-                label={n}
+                label={unit ? `${n} (${unit})` : n}
                 description={`Ref: ${fmtRange(lo, hi, unit)}`}
-                value={v}
+                value={vals[n] || ''}
                 onChange={x => setVals(s => ({...s, [n]: x}))}
-                units={unit}
-                step={hi >= 100 ? 1 : 0.1}
-                min={0}
+                inputMode="decimal"
                 hasAutoFocus={i === 0}
-                status={f ? {type: 'warning', message: f === 'H' ? 'High' : 'Low'} : undefined}
+                status={bad ? {type: 'error', message: 'Numbers only, e.g. 9.5'} : f ? {type: 'warning', message: f === 'H' ? 'High' : 'Low'} : undefined}
               />
             );
           })}
@@ -189,6 +192,7 @@ export function ReportDialog({orderId, onClose, onEdit}: {orderId: string; onClo
         <HStack gap={2} hAlign="end" wrap="wrap">
           {verified ? (
             <>
+              <Button label="Print" onClick={e => printDialogOf(e.currentTarget as Element, `Lab report · ${o.id}`)} />
               <Button label="Copy text" onClick={copy} />
               <Button
                 label="Share on WhatsApp (simulated)"
@@ -240,12 +244,13 @@ export function NewOrderDialog({onClose}: {onClose: () => void}) {
     const paid = pay !== 'later';
     update(`${chosen.length} lab order${chosen.length === 1 ? '' : 's'} for ${p.name} · bill ${billId}${paid ? ` paid by ${pay}` : ', payment due'}`, d => {
       const t = Date.now();
+      const bid = nextId(d, 'bn', 'B');
       for (const test of chosen) {
-        const o: LabOrder = {id: nextId(d, 'lab', 'L'), day: today(), t, pid, test: test.code, doc, src, status: 'Ordered'};
+        const o: LabOrder = {id: nextId(d, 'lab', 'L'), day: today(), t, pid, test: test.code, doc, src, status: 'Ordered', bill: bid};
         d.labs.unshift(o);
       }
       const b: Bill = {
-        id: nextId(d, 'bn', 'B'), day: today(), t, kind: 'Lab', pid, disc: 0, cover: 0,
+        id: bid, day: today(), t, kind: 'Lab', pid, disc: 0, cover: 0,
         items: chosen.map(x => ({d: x.name, q: 1, r: x.price, g: 0})),
         pays: paid ? [{a: total, m: pay as PayMode, t, day: today()}] : [],
       };

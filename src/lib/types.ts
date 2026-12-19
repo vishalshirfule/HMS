@@ -19,14 +19,17 @@ export type Patient = {
   ins?: string; tpa?: string; policy?: string; pmjay?: string; abha?: string; abhaAddr?: string;
 }
 
-export type Payment = {a: number; m: PayMode; t: number; day: string}
+/** A payment; a refund is a negative amount with refund: true. */
+export type Payment = {a: number; m: PayMode; t: number; day: string; refund?: boolean}
 export type Charge = {day: string; code: string; d: string; q: number; r: number}
 export type Note = {t: number; by: string; txt: string}
 
 export type Admission = {
   id: string; pid: string; bed: string; doc: string; dx: string; adm: string; admT: number; dis?: string;
   status: 'Admitted' | 'Discharged'; payer: Payer; notes: Note[]; charges: Charge[]; deps: Payment[];
-  days?: number; claim?: string; summary?: {finalDx: string; course: string; condition: string; advice: string; followUp: string};
+  days?: number; claim?: string; summary?: {finalDx: string; course: string; condition: string; advice: string; followUp: string; by?: string; byRole?: string};
+  /** Room rate per day fixed at admission or transfer, so a later rate change in Masters does not rewrite running bills. */
+  rate?: number;
 }
 
 export type ClaimStage = 'Pre-auth sent' | 'Pre-auth approved' | 'Query raised' | 'Discharge approval' | 'Claim submitted' | 'Settled' | 'Rejected';
@@ -48,6 +51,8 @@ export type Visit = {
 export type LabOrder = {
   id: string; day: string; t: number; pid: string; test: string; doc: string; src: 'OPD' | 'IPD';
   status: 'Ordered' | 'Sample collected' | 'Result entered' | 'Verified'; res?: Record<string, number>; verT?: number;
+  /** The bill that charges for this test (OPD orders are paid before the sample is taken). */
+  bill?: string;
 }
 
 export type BillItem = {d: string; q: number; r: number; g: number; doc?: string}

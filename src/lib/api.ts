@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-export type User = {id: number; username: string; name: string; role: string; active: boolean; lastLogin: number | null; created: number};
+export type User = {id: number; username: string; name: string; role: string; doc?: string | null; active: boolean; lastLogin: number | null; created: number};
 
 export async function api<T>(path: string, opts: {method?: string; body?: unknown} = {}): Promise<T> {
   let res: Response;

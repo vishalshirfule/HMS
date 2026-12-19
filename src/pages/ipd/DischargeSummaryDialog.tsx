@@ -11,7 +11,8 @@ import {HStack} from '@astryxdesign/core/HStack';
 import {VStack} from '@astryxdesign/core/VStack';
 import {StackItem} from '@astryxdesign/core/Stack';
 import {useStore} from '../../store';
-import {billDue, billGross, claimOf, doctorOf, fmtDayYear, fmtTime, inr, patientOf, payerLabel, stayDays, wardOfBed} from '../../lib/util';
+import {billDue, billGross, billRefund, claimOf, doctorOf, fmtDayYear, fmtTime, inr, patientOf, payerLabel, stayDays, wardOfBed} from '../../lib/util';
+import {printDialogOf} from '../../lib/print';
 import {copyText, DocField, Letterhead, letterheadText} from '../opd/printable';
 import {stageColor} from './common';
 
@@ -89,9 +90,9 @@ export function DischargeSummaryDialog({admId, onClose}: {admId: string; onClose
                 <DocField label="Follow-up">{sm.followUp ? `${fmtDayYear(sm.followUp)} with ${doc?.name ?? 'the consultant'}` : 'As needed'}</DocField>
               </StackItem>
               <VStack gap={0.5} hAlign="end">
-                <Text weight="medium">{doc?.name ?? ''}</Text>
+                <Text weight="medium">{`Consultant: ${doc?.name ?? ''}`}</Text>
                 <Text type="supporting" color="secondary">
-                  Digitally signed
+                  {sm.by ? `Prepared by ${sm.by}${sm.byRole ? ` (${sm.byRole})` : ''}` : 'Prepared in the HMS'}
                 </Text>
               </VStack>
             </HStack>
@@ -100,13 +101,14 @@ export function DischargeSummaryDialog({admId, onClose}: {admId: string; onClose
         {bill ? (
           <HStack gap={2} wrap="wrap" vAlign="center">
             <Text color="secondary" hasTabularNumbers>
-              {`Final bill ${bill.id}: ${inr(billGross(bill))}${bill.cover ? ` · payer cover ${inr(bill.cover)}` : ''} · patient due ${inr(billDue(bill))}`}
+              {`Final bill ${bill.id}: ${inr(billGross(bill))}${bill.cover ? ` · payer cover ${inr(bill.cover)}` : ''}${billRefund(bill) ? ` · refund due ${inr(billRefund(bill))}` : ` · patient due ${inr(billDue(bill))}`}`}
             </Text>
             {claim ? <Token label={`${claim.id} · ${claim.stage}`} size="sm" color={stageColor(claim.stage)} /> : null}
           </HStack>
         ) : null}
         <HStack gap={2} hAlign="end" wrap="wrap">
           <Button label="Close" variant="ghost" onClick={onClose} />
+          <Button label="Print" onClick={e => printDialogOf(e.currentTarget as Element, `Discharge summary · ${p.name}`)} />
           <Button label="Copy text" onClick={() => copyText(text, notify, 'Discharge summary')} />
           <Button
             label="Share on WhatsApp (simulated)"

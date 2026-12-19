@@ -25,10 +25,11 @@ import {StackItem} from '@astryxdesign/core/Stack';
 import {nextId, useStore} from '../../store';
 import type {Admission, Bill} from '../../lib/types';
 import {
-  addDays, admissionLines, bedIds, claimOf, doctorOf, fmtDay, fmtTime, inr, lineTotal, occupiedBeds, patientOf, payerColor, payerLabel,
+  addDays, admissionLines, bedFitsSex, bedIds, claimOf, doctorOf, fmtDay, fmtTime, inr, lineTotal, occupiedBeds, patientOf, payerColor, payerLabel,
   stayDays, sum, today, wardOfBed, ymd,
 } from '../../lib/util';
-import {CONDITIONS, NURSES, dayOfStay, packageOf, runningBill, stageColor} from './common';
+import {CONDITIONS, dayOfStay, packageOf, runningBill, stageColor} from './common';
+import {ADMIN} from '../../store';
 
 type IsoDay = NonNullable<ComponentProps<typeof DateInput>['value']>;
 
@@ -60,8 +61,10 @@ function SumRow({label, value, isStrong}: {label: string; value: string; isStron
 }
 
 function CaseBody({a, onClose, onDischarged}: {a: Admission; onClose: () => void; onDischarged: (id: string) => void}) {
-  const {S, openPatient} = useStore();
+  const {S, openPatient, role} = useStore();
   const [tab, setTab] = useState('bill');
+  // Discharge raises the final bill: the consultant, the front desk or the billing desk do it, not nursing.
+  const canDischarge = [ADMIN, 'Doctor', 'Front desk', 'Billing & TPA desk'].includes(role);
   const p = patientOf(S, a.pid);
   const ward = wardOfBed(S, a.bed);
   const doctor = doctorOf(S, a.doc);
@@ -104,14 +107,14 @@ function CaseBody({a, onClose, onDischarged}: {a: Admission; onClose: () => void
               <Tab value="charge" label="Add charge" />
               <Tab value="notes" label="Nursing notes" />
               <Tab value="transfer" label="Transfer" />
-              <Tab value="discharge" label="Discharge" />
+              {canDischarge ? <Tab value="discharge" label="Discharge" /> : null}
             </TabList>
 
             {tab === 'bill' ? <BillTab a={a} /> : null}
             {tab === 'charge' ? <ChargeTab a={a} /> : null}
             {tab === 'notes' ? <NotesTab a={a} /> : null}
             {tab === 'transfer' ? <TransferTab a={a} /> : null}
-            {tab === 'discharge' ? <DischargeTab a={a} onDischarged={onDischarged} /> : null}
+            {tab === 'discharge' && canDischarge ? <DischargeTab a={a} onDischarged={onDischarged} /> : null}
           </VStack>
         </LayoutContent>
       }
@@ -245,9 +248,10 @@ function ChargeTab({a}: {a: Admission}) {
 }
 
 function NotesTab({a}: {a: Admission}) {
-  const {S, update} = useStore();
+  const {S, update, me} = useStore();
   const [txt, setTxt] = useState('');
-  const [by, setBy] = useState(NURSES[0]);
+  // Notes are always signed by the person signed in.
+  const by = me.name;
   const p = patientOf(S, a.pid);
   const notes = [...a.notes].sort((x, y) => y.t - x.t);
 
@@ -263,7 +267,7 @@ function NotesTab({a}: {a: Admission}) {
       <FormLayout>
         <TextArea label="New note" placeholder="Vitals, intake/output, medication given, patient complaints" value={txt} onChange={setTxt} rows={3} />
         <HStack gap={3} wrap="wrap" vAlign="end">
-          <Selector label="Recorded by" width={200} value={by} onChange={v => v && setBy(v)} options={NURSES} />
+          <Text type="supporting" color="secondary">{`Signed as ${by}`}</Text>
           <StackItem size="fill">
             <HStack hAlign="end">
               <Button label="Add note" variant="primary" onClick={add} isDisabled={txt.trim().length < 3} />
@@ -291,7 +295,7 @@ function NotesTab({a}: {a: Admission}) {
 }
 
 function TransferTab({a}: {a: Admission}) {
-  const {S, update} = useStore();
+  const {S, update, me} = useStore();
   const [bed, setBed] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const p = patientOf(S, a.pid);
@@ -305,8 +309,10 @@ function TransferTab({a}: {a: Admission}) {
     update(`Moved ${p.name} from ${a.bed} to ${bed}`, d => {
       const x = d.adms.find(y => y.id === a.id);
       if (!x) return;
-      x.notes.push({t: Date.now(), by: 'Bed management', txt: `Transferred from ${x.bed} to ${bed}${reason.trim() ? `: ${reason.trim()}` : ''}`});
+      x.notes.push({t: Date.now(), by: me.name, txt: `Transferred from ${x.bed} to ${bed}${reason.trim() ? `: ${reason.trim()}` : ''}`});
       x.bed = bed;
+      const w = wardOfBed(d, bed);
+      if (w) x.rate = w.rate;
     });
     setBed(null);
     setReason('');
@@ -326,7 +332,7 @@ function TransferTab({a}: {a: Admission}) {
             .map(w => ({
               type: 'section' as const,
               title: `${w.name} · ${inr(w.rate)}/day`,
-              options: free.filter(b => b.startsWith(w.id + '-')).map(b => ({value: b, label: b})),
+              options: free.filter(b => b.startsWith(w.id + '-') && bedFitsSex(b, p.sex)).map(b => ({value: b, label: b})),
             }))
             .filter(s => s.options.length)}
         />
@@ -348,18 +354,18 @@ function TransferTab({a}: {a: Admission}) {
 }
 
 function DischargeTab({a, onDischarged}: {a: Admission; onDischarged: (id: string) => void}) {
-  const {S, update} = useStore();
+  const {S, update, me, role} = useStore();
   const p = patientOf(S, a.pid);
   const doctor = doctorOf(S, a.doc);
   const claim = claimOf(S, a.claim);
   const b = runningBill(S, a);
   const [finalDx, setFinalDx] = useState(a.dx);
-  const [course, setCourse] = useState(
-    `Admitted on ${fmtDay(a.adm)} under ${doctor?.name ?? 'the consultant'} with ${a.dx.toLowerCase()}. Investigated and treated as per protocol. ` +
-      `Responded well to treatment over ${stayDays(a)} day${stayDays(a) > 1 ? 's' : ''}; vitals stable, tolerating oral diet.`,
-  );
-  const [condition, setCondition] = useState(CONDITIONS[0]);
-  const [advice, setAdvice] = useState('Continue prescribed medicines. Adequate rest and oral fluids. Return immediately if fever, pain, bleeding or breathlessness.');
+  // Only facts the system knows are filled in; the clinician writes the treatment, response and advice.
+  const opening = `Admitted on ${fmtDay(a.adm)} under ${doctor?.name ?? 'the consultant'} with ${a.dx}. Stay of ${stayDays(a)} day${stayDays(a) > 1 ? 's' : ''}.`;
+  const [course, setCourse] = useState(opening + ' ');
+  const [condition, setCondition] = useState<string | null>(null);
+  const [advice, setAdvice] = useState('');
+  const courseWritten = course.trim().length >= opening.length + 20;
   const [followUp, setFollowUp] = useState<IsoDay | undefined>(addDays(today(), 7) as IsoDay);
   const moves = claim && (claim.stage === 'Pre-auth approved' || claim.stage === 'Query raised');
 
@@ -371,7 +377,7 @@ function DischargeTab({a, onDischarged}: {a: Admission; onDischarged: (id: strin
       const day = today();
       x.status = 'Discharged';
       x.dis = day;
-      x.summary = {finalDx: finalDx.trim() || x.dx, course: course.trim(), condition, advice: advice.trim(), followUp: followUp ?? ''};
+      x.summary = {finalDx: finalDx.trim() || x.dx, course: course.trim(), condition: condition ?? '', advice: advice.trim(), followUp: followUp ?? '', by: me.name, byRole: role};
       const lines = admissionLines(d, x);
       const gross = sum(lines.map(l => lineTotal(l.q, l.r, l.g)));
       const c = x.claim ? d.claims.find(y => y.id === x.claim) : undefined;
@@ -405,9 +411,21 @@ function DischargeTab({a, onDischarged}: {a: Admission; onDischarged: (id: strin
     <VStack gap={4}>
       <FormLayout>
         <TextInput label="Final diagnosis" value={finalDx} onChange={setFinalDx} />
-        <TextArea label="Course in hospital" value={course} onChange={setCourse} rows={4} />
-        <Selector label="Condition at discharge" value={condition} onChange={v => v && setCondition(v)} options={CONDITIONS} />
-        <TextArea label="Advice on discharge" value={advice} onChange={setAdvice} rows={3} />
+        <TextArea
+          label="Course in hospital"
+          description="Add the treatment given, procedures and response. Nothing here is written for you."
+          value={course}
+          onChange={setCourse}
+          rows={4}
+        />
+        <Selector label="Condition at discharge" placeholder="Choose the condition" value={condition ?? undefined} onChange={v => v && setCondition(v)} options={CONDITIONS} />
+        <TextArea
+          label="Advice on discharge"
+          placeholder="Medicines to continue, diet, activity, warning signs to return for"
+          value={advice}
+          onChange={setAdvice}
+          rows={3}
+        />
         <DateInput label="Follow-up" value={followUp} onChange={setFollowUp} min={today() as IsoDay} hasClear isOptional />
       </FormLayout>
       <BillSummary a={a} />
@@ -415,7 +433,7 @@ function DischargeTab({a, onDischarged}: {a: Admission; onDischarged: (id: strin
         <Banner
           status="info"
           title={`Claim ${claim.id} moves to discharge approval`}
-          description={`${claim.payer} · the IRDAI 3-hour discharge clock starts now.`}
+          description={claim.scheme === 'PM-JAY' ? `${claim.payer} · sent for discharge approval.` : `${claim.payer} · the IRDAI 3-hour discharge clock starts now.`}
           collapsible={false}
         />
       ) : claim?.stage === 'Pre-auth sent' ? (
@@ -423,9 +441,26 @@ function DischargeTab({a, onDischarged}: {a: Admission; onDischarged: (id: strin
       ) : null}
       {b.balance > 0 ? (
         <Text color="secondary">{`${inr(b.balance)} is collected from the patient at the billing counter after discharge.`}</Text>
+      ) : b.balance < 0 ? (
+        <Banner
+          status="warning"
+          title={`Refund ${inr(-b.balance)} to the patient`}
+          description="Deposits are more than the final bill. The bill will show the refund due; record it at the billing counter when paid back."
+          collapsible={false}
+        />
       ) : null}
-      <HStack hAlign="end">
-        <Button label="Discharge and raise final bill" variant="primary" onClick={discharge} isDisabled={finalDx.trim().length < 2} />
+      <HStack gap={3} hAlign="end" vAlign="center">
+        {!courseWritten || !condition || advice.trim().length < 5 ? (
+          <Text type="supporting" color="secondary">
+            Write the course in hospital, choose the condition and add advice to discharge.
+          </Text>
+        ) : null}
+        <Button
+          label="Discharge and raise final bill"
+          variant="primary"
+          onClick={discharge}
+          isDisabled={finalDx.trim().length < 2 || !courseWritten || !condition || advice.trim().length < 5}
+        />
       </HStack>
     </VStack>
   );

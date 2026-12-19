@@ -18,7 +18,7 @@ import {PatientLink} from '../components/PatientLink';
 import {MagnifyingGlassIcon} from '@heroicons/react/24/outline';
 import {useStore} from '../store';
 import {Page, Stat} from '../components/Page';
-import {addDays, allPayments, billDue, billGross, billGst, billPaid, billStatus, fmtDay, fmtTime, inr, sum, today} from '../lib/util';
+import {addDays, allPayments, billDue, billGross, billGst, billPaid, billRefund, billStatus, fmtDay, fmtTime, inr, sum, today} from '../lib/util';
 import {BillStatusToken, KINDS, MODES, kindColor} from './billing/shared';
 import {InvoiceDialog} from './billing/InvoiceDialog';
 import {NewBillDialog} from './billing/NewBillDialog';
@@ -44,6 +44,7 @@ export default function Billing() {
     const byMode = MODES.map(m => ({m, a: sum(pays.filter(p => p.m === m).map(p => p.a))}));
     const deposits = sum(S.adms.flatMap(a => a.deps).filter(p => p.day === td).map(p => p.a));
     const dueBills = S.bills.filter(b => billDue(b) > 0);
+    const refundBills = S.bills.filter(b => billRefund(b) > 0);
     return {
       billed: sum(todays.map(billGross)),
       gst: sum(todays.map(billGst)),
@@ -53,6 +54,8 @@ export default function Billing() {
       byMode,
       due: sum(dueBills.map(billDue)),
       dueCount: dueBills.length,
+      refund: sum(refundBills.map(billRefund)),
+      refundCount: refundBills.length,
       oldestDue: dueBills.reduce((m, b) => (b.day < m ? b.day : m), td),
     };
   }, [S, td]);
@@ -96,7 +99,11 @@ export default function Billing() {
         <Stat
           label="Outstanding dues"
           value={inr(stats.due)}
-          note={stats.dueCount ? `${stats.dueCount} bills · oldest from ${fmtDay(stats.oldestDue)}` : 'Nothing pending'}
+          note={
+            [stats.dueCount ? `${stats.dueCount} bills · oldest from ${fmtDay(stats.oldestDue)}` : 'Nothing pending', stats.refundCount ? `${inr(stats.refund)} to refund on ${stats.refundCount} bill${stats.refundCount > 1 ? 's' : ''}` : '']
+              .filter(Boolean)
+              .join(' · ')
+          }
         />
         <Card>
           <VStack gap={3}>
@@ -142,6 +149,7 @@ export default function Billing() {
             <SegmentedControlItem value="Due" label="Due" />
             <SegmentedControlItem value="Paid" label="Paid" />
             <SegmentedControlItem value="Claim cover" label="Claim cover" />
+            <SegmentedControlItem value="Refund due" label="Refund due" />
           </SegmentedControl>
           <Selector
             label="Bill type"

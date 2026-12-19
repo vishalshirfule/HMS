@@ -158,8 +158,11 @@ export function seed() {
     if (!bed) continue;
     admitted++;
     const ago = int(0, 6);
+    // Today's admissions happened earlier today, never later than now.
+    let admT = at(-ago, int(8, 20), int(0, 59));
+    if (ago === 0) admT = Math.max(at(0, 0, 5), Math.min(admT, now - int(60, 180) * 60000));
     const a = {
-      id: 'IP' + (ip++), pid: p.id, bed, doc, dx: pick(dx[doc]), adm: day(-ago), admT: at(-ago, int(8, 20), int(0, 59)),
+      id: 'IP' + (ip++), pid: p.id, bed, doc, dx: pick(dx[doc]), adm: day(-ago), admT,
       status: 'Admitted', payer: p.payer, notes: [], charges: [], deps: []
     };
     for (let d = 0; d <= ago; d++) {
@@ -172,9 +175,9 @@ export function seed() {
       a.charges.push({ day: od, code: 'OTM', d: 'OT charges (major)', q: 1, r: 15000 }, { day: od, code: 'ANS', d: 'Anaesthesia charges', q: 1, r: 5000 }, { day: od, code: 'SUR', d: 'Surgeon fee', q: 1, r: 20000 });
     }
     if (bed.startsWith('ICU')) a.charges.push({ day: a.adm, code: 'MON', d: 'Cardiac monitor (per day)', q: ago + 1, r: 800 });
-    a.notes.push({ t: a.admT + 30 * 60000, by: pick(nurses), txt: 'Admitted and shifted to ' + bed + '. Vitals recorded, IV line secured. Consent signed.' });
-    if (ago > 0) a.notes.push({ t: at(0, 7, int(0, 50)), by: pick(nurses), txt: `BP ${int(110, 138)}/${int(70, 88)}, pulse ${int(72, 96)}, temp ${(97.8 + R() * 1.6).toFixed(1)}°F, SpO2 ${int(95, 99)}%. Comfortable, taking orally.` });
-    if (p.payer === 'Cash') a.deps.push({ a: int(5, 30) * 1000, m: pick(['Cash', 'UPI', 'Card']), t: a.admT + 20 * 60000, day: a.adm });
+    a.notes.push({ t: Math.min(now - 60000, a.admT + 30 * 60000), by: pick(nurses), txt: 'Admitted and shifted to ' + bed + '. Vitals recorded, IV line secured. Consent signed.' });
+    if (ago > 0) a.notes.push({ t: Math.min(now - 120000, at(0, 7, int(0, 50))), by: pick(nurses), txt: `BP ${int(110, 138)}/${int(70, 88)}, pulse ${int(72, 96)}, temp ${(97.8 + R() * 1.6).toFixed(1)}°F, SpO2 ${int(95, 99)}%. Comfortable, taking orally.` });
+    if (p.payer === 'Cash') a.deps.push({ a: int(5, 30) * 1000, m: pick(['Cash', 'UPI', 'Card']), t: Math.min(now - 90000, a.admT + 20 * 60000), day: a.adm });
     a.days = ago || 1;
     if (p.payer !== 'Cash') {
       const st = ago === 0 ? 'Pre-auth sent' : pick(['Pre-auth approved', 'Pre-auth approved', 'Pre-auth approved', 'Query raised', 'Discharge approval']);
@@ -281,14 +284,14 @@ export function seed() {
   labToday.forEach(([code, st], i) => {
     const p = i < 4 ? patients.find(x => x.id === adms[i % adms.length].pid) : outPts[(i * 5) % outPts.length];
     const t = tests.find(x => x.code === code);
-    const o = { id: 'L' + (lab++), day: day(0), t: now - (10 - i) * 22 * 60000, pid: p.id, test: code, doc: pick(['D1', 'D2', 'D3', 'D4', 'D5']), src: i < 4 ? 'IPD' : 'OPD', status: st };
+    const o = { id: 'L' + (lab++), day: day(0), t: now - (10 - i) * 22 * 60000, pid: p.id, test: code, doc: i < 4 ? adms[i % adms.length].doc : docFor(p), src: i < 4 ? 'IPD' : 'OPD', status: st };
     if (st === 'Result entered' || st === 'Verified') o.res = mkRes(t, R() < 0.5);
     if (st === 'Verified') o.verT = o.t + 90 * 60000;
     labs.push(o);
   });
   for (let i = 0; i < 18; i++) {
     const p = pick(patients), code = pick(tests).code, t = tests.find(x => x.code === code);
-    labs.push({ id: 'L' + (lab++), day: day(-int(1, 6)), t: at(-int(1, 6), int(9, 17), 0), pid: p.id, test: code, doc: pick(['D1', 'D2', 'D3', 'D4', 'D5']), src: 'OPD', status: 'Verified', res: mkRes(t, R() < 0.3) });
+    labs.push({ id: 'L' + (lab++), day: day(-int(1, 6)), t: at(-int(1, 6), int(9, 17), 0), pid: p.id, test: code, doc: docFor(p), src: 'OPD', status: 'Verified', res: mkRes(t, R() < 0.3) });
   }
 
   // Bills
@@ -337,7 +340,14 @@ export function seed() {
 
   // Upcoming OPD appointments (today and the next few days), mostly booked online, plus a few past ones.
   const apptHours = [['10:00', 15], ['11:00', 15], ['09:30', 10], ['16:00', 15], ['17:00', 15]];
-  const apptReasons = ['Follow-up review', 'Fever and body ache', 'Knee pain', 'BP check', 'Cough for a week', 'Stomach pain', 'Child vaccination query', 'Back pain', 'Sugar review', 'Skin rash'];
+  // Reasons that suit each doctor's patients (D1 women's health, D5 children).
+  const apptReasons = {
+    D1: ['Follow-up review', 'Antenatal check-up', 'Irregular periods', 'Lower abdominal pain', 'Pregnancy confirmation'],
+    D2: ['Follow-up review', 'Hernia swelling', 'Stomach pain', 'Wound dressing review', 'Lump to be checked'],
+    D3: ['Follow-up review', 'Fever and body ache', 'BP check', 'Cough for a week', 'Sugar review', 'Skin rash'],
+    D4: ['Follow-up review', 'Knee pain', 'Back pain', 'Shoulder pain', 'Fracture review'],
+    D5: ['Follow-up review', 'Child vaccination query', 'Fever in child', 'Cough and cold', 'Growth check-up'],
+  };
   const appts = [];
   const used = new Set();
   for (let i = 0; i < 18; i++) {
@@ -355,7 +365,7 @@ export function seed() {
     const key = doctors[di].id + day(d) + slot;
     if (used.has(key)) continue;
     used.add(key);
-    appts.push({ id: 'A' + (5001 + appts.length), pid: p.id, doc: doctors[di].id, date: day(d), slot, complaint: pick(apptReasons),
+    appts.push({ id: 'A' + (5001 + appts.length), pid: p.id, doc: doctors[di].id, date: day(d), slot, complaint: pick(apptReasons[doctors[di].id]),
       status: d < 0 ? (i % 3 === 0 ? 'Cancelled' : 'Checked in') : 'Booked', t: at(Math.min(d, 0) - int(1, 3), int(8, 21), int(0, 59)), src: i % 4 === 0 ? 'Desk' : 'Portal' });
   }
 
@@ -378,7 +388,7 @@ export function seed() {
         const p = pool[(k * 3) % Math.max(1, pool.length)];
         if (!p) break;
         used.add(doc.id + day(0) + slot);
-        appts.push({ id: 'A' + (5001 + appts.length), pid: p.id, doc: doc.id, date: day(0), slot, complaint: pick(apptReasons), status: 'Booked', t: at(-1, int(8, 21), int(0, 59)), src: 'Portal' });
+        appts.push({ id: 'A' + (5001 + appts.length), pid: p.id, doc: doc.id, date: day(0), slot, complaint: pick(apptReasons[doc.id]), status: 'Booked', t: at(-1, int(8, 21), int(0, 59)), src: 'Portal' });
         k++;
         mine++;
       }

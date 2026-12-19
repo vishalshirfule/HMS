@@ -8,6 +8,7 @@ import {Token} from '@astryxdesign/core/Token';
 import {Text} from '@astryxdesign/core/Text';
 import {VStack} from '@astryxdesign/core/VStack';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
+import {AlertDialog} from '@astryxdesign/core/AlertDialog';
 import {PatientLink} from '../../components/PatientLink';
 import {useStore} from '../../store';
 import type {Appointment} from '../../lib/types';
@@ -22,6 +23,7 @@ export function Appointments({onCheckIn}: {onCheckIn: (a: Appointment) => void})
   const t0 = today();
   const [day, setDay] = useState(t0);
   const [doc, setDoc] = useState('all');
+  const [toCancel, setToCancel] = useState<Appointment | null>(null);
 
   const days = useMemo(() => Array.from({length: 15}, (_, i) => addDays(t0, i - 1)), [t0]);
   const rows = useMemo(
@@ -102,12 +104,28 @@ export function Appointments({onCheckIn}: {onCheckIn: (a: Appointment) => void})
               a.status === 'Booked' && a.date === t0 ? (
                 <Button label="Check in" size="sm" variant="primary" onClick={() => onCheckIn(a)} />
               ) : a.status === 'Booked' && a.date > t0 ? (
-                <Button label="Cancel" size="sm" variant="ghost" onClick={() => cancel(a)} />
+                <Button label="Cancel" size="sm" variant="ghost" onClick={() => setToCancel(a)} />
               ) : a.visit ? (
                 <Text type="supporting" color="secondary">{`Token #${S.visits.find(v => v.id === a.visit)?.token ?? '—'}`}</Text>
               ) : null,
           },
         ]}
+      />
+      <AlertDialog
+        isOpen={!!toCancel}
+        onOpenChange={o => !o && setToCancel(null)}
+        title={toCancel ? `Cancel appointment ${toCancel.id}?` : 'Cancel appointment?'}
+        description={
+          toCancel
+            ? `${patientOf(S, toCancel.pid).name}, ${fmtDay(toCancel.date)} at ${fmt12(toCancel.slot)} with ${doctorOf(S, toCancel.doc)?.name ?? 'the doctor'}. The slot opens up for others.`
+            : ''
+        }
+        actionLabel="Cancel appointment"
+        cancelLabel="Keep it"
+        onAction={() => {
+          if (toCancel) cancel(toCancel);
+          setToCancel(null);
+        }}
       />
     </VStack>
   );

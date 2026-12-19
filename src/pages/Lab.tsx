@@ -15,7 +15,8 @@ import {PatientLink} from '../components/PatientLink';
 import {useStore} from '../store';
 import {Page, Stat} from '../components/Page';
 import type {LabOrder} from '../lib/types';
-import {doctorOf, fmtDay, fmtTime, patientOf, sinceText, today, ymd} from '../lib/util';
+import {billDue, doctorOf, fmtDay, fmtTime, inr, patientOf, sinceText, today, ymd} from '../lib/util';
+import {InvoiceDialog} from './billing/InvoiceDialog';
 import {isAbnormal, statusColor, STATUSES, type LabOrderWithSample} from './lab/helpers';
 import {NewOrderDialog, ReportDialog, ResultsDialog} from './lab/LabDialogs';
 
@@ -26,6 +27,13 @@ export default function Lab() {
   const [resultsFor, setResultsFor] = useState<string | null>(null);
   const [reportFor, setReportFor] = useState<string | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
+  const [payBill, setPayBill] = useState<string | null>(null);
+  /** What is still unpaid on an OPD order's lab bill (IPD orders go on the ward bill). */
+  const unpaid = (o: LabOrder) => {
+    if (o.src !== 'OPD' || !o.bill) return 0;
+    const b = S.bills.find(x => x.id === o.bill);
+    return b ? billDue(b) : 0;
+  };
 
   const testOf = (code: string) => S.tests.find(t => t.code === code);
   const count = (s: LabOrder['status']) => S.labs.filter(o => o.status === s).length;
@@ -56,7 +64,10 @@ export default function Lab() {
     });
 
   const action = (o: LabOrder) =>
-    o.status === 'Ordered' ? (
+    o.status === 'Ordered' && unpaid(o) > 0 ? (
+      // OPD tests are paid before the sample is drawn.
+      <Button label={`Collect ${inr(unpaid(o))} first`} size="sm" variant="primary" onClick={() => setPayBill(o.bill ?? null)} />
+    ) : o.status === 'Ordered' ? (
       <Button label="Collect sample" size="sm" onClick={() => collect(o)} />
     ) : o.status === 'Sample collected' ? (
       <Button label="Enter results" size="sm" variant="primary" onClick={() => setResultsFor(o.id)} />
@@ -161,6 +172,7 @@ export default function Lab() {
         />
       ) : null}
       {isNewOpen ? <NewOrderDialog onClose={() => setIsNewOpen(false)} /> : null}
+      <InvoiceDialog billId={payBill} onClose={() => setPayBill(null)} />
     </Page>
   );
 }

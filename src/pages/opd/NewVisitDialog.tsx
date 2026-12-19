@@ -16,7 +16,7 @@ import {nextId, useStore} from '../../store';
 import {PatientPicker, RegisterPatientDialog} from '../../components/PatientForms';
 import type {Appointment, PayMode, Visit} from '../../lib/types';
 import {fmt12} from '../../lib/slots.js';
-import {fmtDay, inr, occupiedBeds, patientOf, today} from '../../lib/util';
+import {addDays, fmtDay, inr, occupiedBeds, patientOf, today} from '../../lib/util';
 
 const FOLLOW_UP_FEE = 300;
 
@@ -40,21 +40,32 @@ export function NewVisitDialog({isOpen, onOpenChange, appt}: {isOpen: boolean; o
   const nextToken = Math.max(0, ...S.visits.filter(v => v.day === day).map(v => v.token)) + 1;
   const canSave = !!p && !!doctor && complaint.trim().length > 1;
 
+  /** Follow-up when the doctor set a follow-up date that has not passed, or the patient saw the same doctor in the past 7 days. */
+  const followUpFor = (id: string, docId: string, reason = '') => {
+    const seen = S.visits.filter(v => v.pid === id && v.doc === docId && v.day < day).sort((a, b) => b.t - a.t)[0];
+    if (seen && ((seen.followUp && seen.followUp >= day) || seen.day >= addDays(day, -7))) return true;
+    return /follow/i.test(reason);
+  };
+
   const pickPatient = (id: string) => {
     setPid(id);
-    // A returning patient within the past fortnight is usually a follow-up with the same doctor.
+    // A returning patient usually comes back to the same doctor.
     const last = S.visits.filter(v => v.pid === id && v.day < day).sort((a, b) => b.t - a.t)[0];
-    if (last) {
-      setDoc(last.doc);
-      setType(last.followUp && last.followUp >= day ? 'Follow-up' : 'New');
-    } else setType('New');
+    const d = last?.doc ?? doc;
+    if (last) setDoc(d);
+    setType(followUpFor(id, d) ? 'Follow-up' : 'New');
+  };
+  const pickDoctor = (d: string) => {
+    setDoc(d);
+    if (pid) setType(followUpFor(pid, d, complaint) ? 'Follow-up' : 'New');
   };
 
   useEffect(() => {
     if (!isOpen || !appt) return;
-    pickPatient(appt.pid);
+    setPid(appt.pid);
     setDoc(appt.doc);
     setComplaint(appt.complaint);
+    setType(followUpFor(appt.pid, appt.doc, appt.complaint) ? 'Follow-up' : 'New');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, appt?.id]);
 
@@ -116,7 +127,7 @@ export function NewVisitDialog({isOpen, onOpenChange, appt}: {isOpen: boolean; o
             <Selector
               label="Doctor"
               value={doc}
-              onChange={v => v && setDoc(v)}
+              onChange={v => v && pickDoctor(v)}
               options={S.doctors.map(d => {
                 const q = S.visits.filter(v => v.day === day && v.doc === d.id && v.status === 'Waiting').length;
                 return {value: d.id, label: d.name, description: `${d.dept} · ${d.room} · ${inr(d.fee)} · ${q} waiting`};

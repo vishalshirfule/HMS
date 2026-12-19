@@ -45,6 +45,8 @@ export const pkgOf = (S: HospitalState, c: Claim) => S.packages.find(p => p.code
 
 /** IRDAI clocks: 1 hour for a cashless pre-auth decision, 3 hours for discharge approval. */
 export function irdaiClock(c: Claim, now: number) {
+  // IRDAI's 1-hour cashless and 3-hour discharge limits bind health insurers, not PM-JAY (which follows NHA/state timelines).
+  if (c.scheme === 'PM-JAY') return null;
   const start = c.stage === 'Pre-auth sent' ? c.preT : c.stage === 'Discharge approval' ? c.disT : undefined;
   if (!start) return null;
   const limit = c.stage === 'Pre-auth sent' ? 60 : 180;
