@@ -10,7 +10,8 @@ import {Text} from '@astryxdesign/core/Text';
 import {Button} from '@astryxdesign/core/Button';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Token} from '@astryxdesign/core/Token';
-import {Table} from '@astryxdesign/core/Table';
+import {Icon} from '@astryxdesign/core/Icon';
+import {BanknotesIcon, BeakerIcon, BuildingOffice2Icon, ChevronRightIcon, ShoppingBagIcon, UserIcon} from '@heroicons/react/24/outline';
 import {List, ListItem} from '@astryxdesign/core/List';
 import {EmptyState} from '@astryxdesign/core/EmptyState';
 import {Divider} from '@astryxdesign/core/Divider';
@@ -154,11 +155,18 @@ export function VisitsTab({rec}: {rec: PatientRecord}) {
           {rec.visits.map(v => (
             <ListItem
               key={v.id}
+              itemKey={v.id}
+              onClick={hasConsult(v) ? () => setOpen(v) : undefined}
               align="start"
               label={<Text weight="semibold">{`${fmtDayYear(v.day)} · ${doctorName(me.doctors, v.doc)}`}</Text>}
               description={
                 <VStack gap={0.5}>
                   <Text color="secondary">{v.dx ? `Diagnosis: ${v.dx}` : `Complaint: ${v.complaint}`}</Text>
+                  {hasConsult(v) ? (
+                    <Text type="supporting" color="secondary">
+                      Tap to see the prescription
+                    </Text>
+                  ) : null}
                   {v.followUp ? <Text type="supporting" color="secondary">{`Follow-up on ${fmtDayYear(v.followUp)}`}</Text> : null}
                   {!hasConsult(v) ? (
                     <Text type="supporting" color="secondary">
@@ -167,7 +175,7 @@ export function VisitsTab({rec}: {rec: PatientRecord}) {
                   ) : null}
                 </VStack>
               }
-              endContent={hasConsult(v) ? <Button label="View prescription" onClick={() => setOpen(v)} /> : <Token label={v.status} size="sm" color="orange" />}
+              endContent={hasConsult(v) ? <Icon icon={ChevronRightIcon} size="sm" color="secondary" /> : <Token label={v.status} size="sm" color="orange" />}
             />
           ))}
         </List>
@@ -203,11 +211,7 @@ export function PrescriptionDialog({rec, visit: v, onClose}: {rec: PatientRecord
               </StackItem>
               <Text hasTabularNumbers>{fmtDayYear(v.day)}</Text>
             </HStack>
-            <Grid columns={{minWidth: 160}} gap={3}>
-              <DocField label="Patient">{p.name}</DocField>
-              <DocField label="UHID">{p.id}</DocField>
-              <DocField label="Age / sex">{ageSex(p)}</DocField>
-            </Grid>
+            <DocField label="Patient">{`${p.name} · ${ageSex(p)} · UHID ${p.id}`}</DocField>
             {vit ? (
               <DocField label="Vitals">{`BP ${vit.bp} mmHg · Pulse ${vit.pulse || '—'} bpm · Temp ${vit.temp}°F · SpO2 ${vit.spo2 || '—'}% · Weight ${vit.wt || '—'} kg`}</DocField>
             ) : null}
@@ -219,18 +223,21 @@ export function PrescriptionDialog({rec, visit: v, onClose}: {rec: PatientRecord
               <Text type="large" weight="semibold">
                 Rx
               </Text>
-              <Table
-                idKey="id"
-                density="compact"
-                data={lines}
-                emptyState={<Text color="secondary">No medicines prescribed</Text>}
-                columns={[
-                  {key: 'n', header: '#'},
-                  {key: 'name', header: 'Medicine'},
-                  {key: 'dose', header: 'Dose', renderCell: l => (l.how ? `${l.dose} · ${l.how}` : l.dose)},
-                  {key: 'days', header: 'Days', renderCell: l => `${l.days} days`},
-                ]}
-              />
+              {lines.length ? (
+                <List hasDividers density="compact" edge="flush">
+                  {lines.map(l => (
+                    <ListItem
+                      key={l.id}
+                      label={<Text weight="medium">{`${l.n}. ${l.name}`}</Text>}
+                      description={<Text type="supporting" color="secondary">{l.how ? `${l.dose} · ${l.how}` : l.dose}</Text>}
+                      endContent={<Text hasTabularNumbers>{`${l.days} days`}</Text>}
+                      align="first-line"
+                    />
+                  ))}
+                </List>
+              ) : (
+                <Text color="secondary">No medicines prescribed</Text>
+              )}
             </VStack>
             <DocField label="Advice">{v.advice || '—'}</DocField>
             <HStack gap={4} wrap="wrap" vAlign="end">
@@ -276,6 +283,8 @@ export function ReportsTab({rec}: {rec: PatientRecord}) {
             return (
               <ListItem
                 key={o.id}
+                itemKey={o.id}
+                onClick={isReady ? () => setOpen(o) : undefined}
                 align="start"
                 label={<Text weight="semibold">{testName(rec, o)}</Text>}
                 description={
@@ -288,7 +297,16 @@ export function ReportsTab({rec}: {rec: PatientRecord}) {
                     ) : null}
                   </VStack>
                 }
-                endContent={isReady ? <Button label="View report" onClick={() => setOpen(o)} /> : <Token label={o.status} size="sm" color={labColor(o.status)} />}
+                endContent={
+                  isReady ? (
+                    <HStack gap={1} vAlign="center">
+                      <Token label="Ready" size="sm" color="green" />
+                      <Icon icon={ChevronRightIcon} size="sm" color="secondary" />
+                    </HStack>
+                  ) : (
+                    <Token label={o.status} size="sm" color={labColor(o.status)} />
+                  )
+                }
               />
             );
           })}
@@ -317,38 +335,34 @@ export function ReportDialog({rec, order: o, onClose}: {rec: PatientRecord; orde
           <VStack gap={4}>
             <Letterhead hosp={me.hosp} docTitle="Department of Laboratory Medicine" />
             <Divider />
-            <MetadataList columns="multi">
-              <MetadataListItem label="Patient">{p.name}</MetadataListItem>
-              <MetadataListItem label="UHID">{p.id}</MetadataListItem>
-              <MetadataListItem label="Age / sex">{ageSex(p)}</MetadataListItem>
-              <MetadataListItem label="Ordered by">{doctorName(me.doctors, o.doc)}</MetadataListItem>
-              <MetadataListItem label="Date">{fmtDayYear(o.day)}</MetadataListItem>
-              <MetadataListItem label="Lab no.">{o.id}</MetadataListItem>
-            </MetadataList>
+            <VStack gap={2}>
+              <DocField label="Patient">{`${p.name} · ${ageSex(p)} · UHID ${p.id}`}</DocField>
+              <DocField label="Ordered by">{`${doctorName(me.doctors, o.doc)} · ${fmtDayYear(o.day)} · Lab no. ${o.id}`}</DocField>
+            </VStack>
             <VStack gap={2}>
               <Heading level={3}>{test?.name ?? o.test}</Heading>
-              <Table
-                idKey="id"
-                density="compact"
-                data={rows}
-                emptyState={<Text color="secondary">No results recorded</Text>}
-                columns={[
-                  {key: 'n', header: 'Parameter'},
-                  {
-                    key: 'v',
-                    header: 'Result',
-                    align: 'end',
-                    renderCell: r => (
-                      <Text hasTabularNumbers weight={r.flag ? 'semibold' : undefined}>
-                        {r.v === undefined ? '—' : fmtVal(r.v)}
-                      </Text>
-                    ),
-                  },
-                  {key: 'unit', header: 'Unit'},
-                  {key: 'range', header: 'Reference range'},
-                  {key: 'flag', header: 'Flag', align: 'center', renderCell: r => (r.flag ? <Token label={r.flag === 'H' ? 'H · high' : 'L · low'} size="sm" color="red" /> : '')},
-                ]}
-              />
+              {rows.length ? (
+                <List hasDividers density="compact" edge="flush">
+                  {rows.map(r => (
+                    <ListItem
+                      key={r.id}
+                      label={<Text weight={r.flag ? 'semibold' : 'medium'}>{r.n}</Text>}
+                      description={<Text type="supporting" color="secondary">{r.range ? `Normal: ${r.range}${r.unit ? ' ' + r.unit : ''}` : r.unit}</Text>}
+                      endContent={
+                        <HStack gap={2} vAlign="center">
+                          <Text hasTabularNumbers weight={r.flag ? 'semibold' : undefined}>
+                            {r.v === undefined ? '—' : `${fmtVal(r.v)}${r.unit ? ' ' + r.unit : ''}`}
+                          </Text>
+                          {r.flag ? <Token label={r.flag === 'H' ? 'High' : 'Low'} size="sm" color="red" /> : null}
+                        </HStack>
+                      }
+                      align="first-line"
+                    />
+                  ))}
+                </List>
+              ) : (
+                <Text color="secondary">No results recorded</Text>
+              )}
             </VStack>
             <Text type="label">{`Verified by Lab in-charge${o.verT ? ` · ${fmtDay(o.day)} ${fmtTime(o.verT)}` : ''}`}</Text>
           </VStack>
@@ -371,6 +385,8 @@ export function ReportDialog({rec, order: o, onClose}: {rec: PatientRecord; orde
 
 // ---------- Bills ----------
 
+const BILL_ICON: Record<string, typeof BanknotesIcon> = {OPD: UserIcon, Lab: BeakerIcon, Pharmacy: ShoppingBagIcon, IPD: BuildingOffice2Icon};
+
 const billState = (b: Bill): {label: string; color: 'green' | 'red' | 'blue'} =>
   billDue(b) > 0 ? {label: 'Due', color: 'red'} : b.cover > 0 ? {label: 'Covered by insurer', color: 'blue'} : {label: 'Paid', color: 'green'};
 
@@ -378,6 +394,7 @@ export function BillsTab({rec, onChanged}: {rec: PatientRecord; onChanged: () =>
   const [view, setView] = useState<Bill | null>(null);
   const [toPay, setToPay] = useState<Bill | null>(null);
   const totalDue = rec.bills.reduce((s, b) => s + billDue(b), 0);
+  const firstDue = rec.bills.find(b => billDue(b) > 0);
   if (!rec.bills.length) return <EmptyState title="No bills yet" description="Bills for consultations, tests, medicines and stays will appear here." />;
   // Keep the open bill in step with refreshed data.
   const viewNow = view ? rec.bills.find(b => b.id === view.id) ?? view : null;
@@ -387,27 +404,35 @@ export function BillsTab({rec, onChanged}: {rec: PatientRecord; onChanged: () =>
         <Heading level={2}>Bills</Heading>
         {totalDue > 0 ? <Token label={`Total due ${inr(totalDue)}`} color="red" /> : <Token label="Nothing due" color="green" />}
       </HStack>
-      <Table
-        idKey="id"
-        data={rec.bills}
-        columns={[
-          {key: 'id', header: 'Bill no.', renderCell: b => <Button label={b.id} variant="ghost" size="sm" onClick={() => setView(b)} />},
-          {key: 'day', header: 'Date', renderCell: b => fmtDay(b.day)},
-          {key: 'kind', header: 'Type'},
-          {key: 'amt', header: 'Amount', align: 'end', renderCell: b => <Text hasTabularNumbers>{inr(billGross(b))}</Text>},
-          {key: 'paid', header: 'Paid', align: 'end', renderCell: b => <Text hasTabularNumbers>{inr(billPaid(b))}</Text>},
-          {key: 'due', header: 'Due', align: 'end', renderCell: b => <Text hasTabularNumbers weight={billDue(b) ? 'semibold' : undefined}>{billDue(b) ? inr(billDue(b)) : '—'}</Text>},
-          {key: 'status', header: 'Status', renderCell: b => <Token label={billState(b).label} size="sm" color={billState(b).color} />},
-          {
-            key: 'act',
-            header: '',
-            align: 'end',
-            renderCell: b => (billDue(b) > 0 ? <Button label={`Pay ${inr(billDue(b))}`} variant="primary" size="sm" onClick={() => setToPay(b)} /> : <Button label="View" variant="ghost" size="sm" onClick={() => setView(b)} />),
-          },
-        ]}
-      />
+      <Card padding={1}>
+        <List hasDividers>
+          {rec.bills.map(b => {
+            const due = billDue(b);
+            const st = billState(b);
+            return (
+              <ListItem
+                key={b.id}
+                itemKey={b.id}
+                onClick={() => setView(b)}
+                startContent={<Icon icon={BILL_ICON[b.kind] ?? BanknotesIcon} size="md" color="secondary" />}
+                label={<Text weight="semibold">{`${b.kind} bill`}</Text>}
+                description={<Text type="supporting" color="secondary">{`${fmtDay(b.day)} · ${b.id}`}</Text>}
+                endContent={
+                  <VStack gap={0.5} hAlign="end">
+                    <Text hasTabularNumbers weight="semibold">
+                      {inr(due > 0 ? due : billGross(b))}
+                    </Text>
+                    <Token label={due > 0 ? 'Due' : st.label} size="sm" color={st.color} />
+                  </VStack>
+                }
+              />
+            );
+          })}
+        </List>
+      </Card>
+      {firstDue ? <Button label={`Pay ${inr(billDue(firstDue))} for bill ${firstDue.id}`} variant="primary" size="lg" width="100%" onClick={() => setToPay(firstDue)} /> : null}
       <Text type="supporting" color="secondary">
-        Scroll the table sideways on a small screen. For bill questions, please ask at the billing counter.
+        Tap a bill to see the details. For bill questions, please ask at the billing counter.
       </Text>
       {viewNow ? (
         <BillDialog
@@ -458,17 +483,17 @@ function BillDialog({rec, bill: b, onClose, onPay}: {rec: PatientRecord; bill: B
           <VStack gap={4}>
             <Letterhead hosp={me.hosp} docTitle={`${b.kind} bill`} />
             <Divider />
-            <Table
-              idKey="id"
-              density="compact"
-              data={rows}
-              columns={[
-                {key: 'd', header: 'Description'},
-                {key: 'q', header: 'Qty', align: 'end'},
-                {key: 'r', header: 'Rate', align: 'end', renderCell: x => inr(x.r)},
-                {key: 'amt', header: 'Amount', align: 'end', renderCell: x => <Text hasTabularNumbers>{inr(x.amt)}</Text>},
-              ]}
-            />
+            <List hasDividers density="compact" edge="flush">
+              {rows.map(x => (
+                <ListItem
+                  key={x.id}
+                  label={<Text>{x.d}</Text>}
+                  description={<Text type="supporting" color="secondary" hasTabularNumbers>{`${x.q} × ${inr(x.r)}`}</Text>}
+                  endContent={<Text hasTabularNumbers>{inr(x.amt)}</Text>}
+                  align="first-line"
+                />
+              ))}
+            </List>
             <VStack gap={1}>
               {b.items.some(x => x.g) ? (
                 <Text type="supporting" color="secondary">

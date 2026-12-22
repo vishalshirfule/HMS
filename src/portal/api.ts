@@ -22,7 +22,11 @@ export type PatientRecord = {
   adms: {id: string; bed: string; doc: string; dx: string; adm: string; dis?: string; status: 'Admitted' | 'Discharged'}[];
 };
 
-export type Slot = {slot: string; free: boolean};
+export type Slot = {slot: string; free: boolean; state: 'free' | 'booked' | 'past'};
+/** One day of a doctor's booking window. */
+export type AvailDay = {date: string; isOpd: boolean; total: number; free: number; booked: number; first: string | null};
+/** A doctor as the public booking page sees them: hours plus the next free time. */
+export type PublicDoctor = PortalDoctor & {next: {date: string; slot: string} | null; freeToday: number; isOpdToday: boolean};
 
 export const portal = {
   /** Sends a 6-digit OTP to the mobile. In demo mode the server returns it as `demoOtp` (no SMS is sent). */
@@ -35,7 +39,12 @@ export const portal = {
   register: (body: {name: string; age: number; sex: 'M' | 'F'; area: string; abha?: string}) =>
     api<{patient: Patient; profiles: Profile[]}>('/portal/register', {method: 'POST', body}),
   record: (pid: string) => api<PatientRecord>(`/portal/patient/${encodeURIComponent(pid)}`),
-  /** Slots for a doctor on a date (YYYY-MM-DD); empty when the doctor has no OPD that day. */
+  /** Public: doctors with their next free slot, and the hospital's details. */
+  demoPhone: () => api<{phone: string}>('/portal/demo').then(r => r.phone),
+  doctors: () => api<{doctors: PublicDoctor[]; hosp: Branding; bookingDays: number}>('/portal/doctors'),
+  /** Public: free-slot counts for each day of the booking window. */
+  availability: (doc: string) => api<{days: AvailDay[]; next: {date: string; slot: string} | null}>(`/portal/availability?doc=${encodeURIComponent(doc)}`),
+  /** Public: slots for a doctor on a date (YYYY-MM-DD); empty when the doctor has no OPD that day. */
   slots: (doc: string, date: string) => api<{slots: Slot[]}>(`/portal/slots?doc=${encodeURIComponent(doc)}&date=${date}`),
   book: (body: {pid: string; doc: string; date: string; slot: string; complaint: string}) =>
     api<{appt: Appointment}>('/portal/appointments', {method: 'POST', body}),

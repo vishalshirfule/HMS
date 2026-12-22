@@ -47,13 +47,13 @@ export function fmt12(/** @type {string} */ hm) {
 
 /**
  * Slots for one doctor on one date. A slot is free when no active booking holds it and, for today,
- * it starts at least 30 minutes from now.
+ * it starts at least 30 minutes from now. `state` says why a slot is not free: booked, or past (too soon today).
  * @param {OpdHours} hours
  * @param {string} date  YYYY-MM-DD (local)
  * @param {{doc: string, date: string, slot: string, status: string}[]} appts
  * @param {string} docId
  * @param {Date} [now]
- * @returns {{slot: string, free: boolean}[]}
+ * @returns {{slot: string, free: boolean, state: 'free' | 'booked' | 'past'}[]}
  */
 export function slotsFor(hours, date, appts, docId, now = new Date()) {
   const [y, mo, d] = date.split('-').map(Number);
@@ -66,9 +66,46 @@ export function slotsFor(hours, date, appts, docId, now = new Date()) {
   const out = [];
   for (let m = toMin(hours.from); m + hours.slot <= toMin(hours.to); m += hours.slot) {
     const slot = toHm(m);
-    out.push({slot, free: !taken.has(slot) && !(isToday && m < nowMin + 30)});
+    const state = /** @type {'free' | 'booked' | 'past'} */ (isToday && m < nowMin + 30 ? 'past' : taken.has(slot) ? 'booked' : 'free');
+    out.push({slot, free: state === 'free', state});
   }
   return out;
+}
+
+/** YYYY-MM-DD for a local date, n days after `from`. */
+export function ymdPlus(/** @type {Date} */ from, /** @type {number} */ n) {
+  const x = new Date(from.getFullYear(), from.getMonth(), from.getDate() + n);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Free-slot counts for the booking window, one entry per calendar day (OPD days and closed days alike),
+ * and the first free slot overall.
+ * @param {OpdHours} hours
+ * @param {{doc: string, date: string, slot: string, status: string}[]} appts
+ * @param {string} docId
+ * @param {Date} [now]
+ */
+export function availabilityFor(hours, appts, docId, now = new Date()) {
+  /** @type {{date: string, isOpd: boolean, total: number, free: number, booked: number, first: string | null}[]} */
+  const days = [];
+  /** @type {{date: string, slot: string} | null} */
+  let next = null;
+  for (let i = 0; i < BOOKING_DAYS; i++) {
+    const date = ymdPlus(now, i);
+    const slots = slotsFor(hours, date, appts, docId, now);
+    const free = slots.filter(s => s.free);
+    const booked = slots.filter(s => s.state === 'booked').length;
+    days.push({date, isOpd: slots.length > 0, total: slots.length, free: free.length, booked, first: free[0]?.slot ?? null});
+    if (!next && free.length) next = {date, slot: free[0].slot};
+  }
+  return {days, next};
+}
+
+/** Morning before 12, afternoon 12–5 pm, evening from 5 pm. */
+export function partOfDay(/** @type {string} */ hm) {
+  const h = Number(hm.slice(0, 2));
+  return h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening';
 }
 
 /** Last 10 digits of a phone number, or '' when it has fewer. */

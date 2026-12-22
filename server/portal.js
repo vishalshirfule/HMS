@@ -3,7 +3,7 @@
 // and every call is limited to the patients registered on the verified mobile number.
 import crypto from 'node:crypto';
 import {HttpError, today} from './db.js';
-import {BOOKING_DAYS, hoursOf, phone10, slotsFor} from '../src/lib/slots.js';
+import {availabilityFor, BOOKING_DAYS, hoursOf, phone10, slotsFor} from '../src/lib/slots.js';
 
 const COOKIE = 'hms_pt';
 const SESSION_MS = 2 * 3600_000;
@@ -29,6 +29,13 @@ export function createPortal({db, hospital, broadcast, send, readJson, clientIp,
 
   const profilesFor = phone => hospital.state.patients.filter(p => phone10(p.phone) === phone).map(p => ({id: p.id, name: p.name, age: p.age, sex: p.sex}));
   const doctors = () => hospital.state.doctors.map(d => ({id: d.id, name: d.name, dept: d.dept, fee: d.fee, room: d.room, hours: hoursOf(d, hospital.state.doctors)}));
+  /** Doctors with their next free slot and today's free count, for the public booking page. */
+  const doctorsWithAvailability = () =>
+    doctors().map(d => {
+      const a = availabilityFor(d.hours, hospital.state.appts || [], d.id);
+      return {...d, next: a.next, freeToday: a.days[0].free, isOpdToday: a.days[0].isOpd};
+    });
+  const readHits = new Map(); // ip -> {n, until}: public availability reads
   const branding = () => {
     const h = hospital.state.hosp || {};
     return {name: h.name, tag: h.tag, addr: h.addr, phone: h.phone, hfr: h.hfr};
@@ -54,7 +61,8 @@ export function createPortal({db, hospital, broadcast, send, readJson, clientIp,
   /** Saves a change made by the portal as one logged, numbered change, and tells staff screens. */
   function save(p, message, ops) {
     const actor = {id: null, username: 'portal', name: p ? `${p.name} (patient portal)` : 'Patient portal', role: 'Patient'};
-    const v = hospital.apply(hospital.version, ops, actor, message);
+    // Each portal route checks the patient and the change itself, so staff role rules are skipped here.
+    const v = hospital.apply(hospital.version, ops, actor, message, {isServerBuilt: true});
     broadcast({v, by: actor.name, role: 'Patient', message});
   }
 
@@ -73,8 +81,45 @@ export function createPortal({db, hospital, broadcast, send, readJson, clientIp,
     ipHits.set(ip, {n: cur.n + 1, until: cur.until});
   }
 
+  function limitReads(req) {
+    const ip = clientIp(req);
+    const now = Date.now();
+    const h = readHits.get(ip);
+    const cur = h && h.until > now ? h : {n: 0, until: now + 600_000};
+    if (cur.n >= 600) throw new HttpError(429, 'Too many requests from this network. Try again in a few minutes.');
+    readHits.set(ip, {n: cur.n + 1, until: cur.until});
+  }
+
   return async function portalApi(req, res, url) {
     const route = `${req.method} ${url.pathname.replace(/^\/api\/portal/, '')}`;
+
+    // Public: anyone can see doctors and free times before signing in. Only times are shown, never who booked.
+    if (route === 'GET /doctors') {
+      limitReads(req);
+      return send(res, 200, {doctors: doctorsWithAvailability(), hosp: branding(), bookingDays: BOOKING_DAYS});
+    }
+    // Demo mode only: a sample patient with visits, reports and bills, offered on the sign-in screen.
+    if (route === 'GET /demo') {
+      if (OTP_MODE !== 'demo') return send(res, 200, {phone: ''});
+      const S = hospital.state;
+      const admitted = new Set(S.adms.filter(a => a.status === 'Admitted').map(a => a.pid));
+      const score = p => S.visits.filter(v => v.pid === p.id && v.dx).length + S.labs.filter(o => o.pid === p.id && o.status === 'Verified').length;
+      const best = S.patients.filter(p => p.phone && !admitted.has(p.id)).sort((x, y) => score(y) - score(x))[0];
+      return send(res, 200, {phone: best ? phone10(best.phone) : ''});
+    }
+    if (route === 'GET /availability') {
+      limitReads(req);
+      const doc = hospital.state.doctors.find(d => d.id === url.searchParams.get('doc'));
+      if (!doc) throw new HttpError(400, 'Choose a doctor');
+      return send(res, 200, availabilityFor(hoursOf(doc, hospital.state.doctors), hospital.state.appts || [], doc.id));
+    }
+    if (route === 'GET /slots') {
+      limitReads(req);
+      const doc = hospital.state.doctors.find(d => d.id === url.searchParams.get('doc'));
+      const date = String(url.searchParams.get('date') || '');
+      if (!doc || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Choose a doctor and a date');
+      return send(res, 200, {slots: slotsFor(hoursOf(doc, hospital.state.doctors), date, hospital.state.appts || [], doc.id)});
+    }
 
     if (route === 'POST /otp') {
       limitIp(req, 30);
@@ -157,13 +202,6 @@ export function createPortal({db, hospital, broadcast, send, readJson, clientIp,
         appts: (S.appts || []).filter(a => a.pid === p.id).sort((a, b) => (b.date + b.slot).localeCompare(a.date + a.slot)),
         adms: S.adms.filter(a => a.pid === p.id).map(a => ({id: a.id, bed: a.bed, doc: a.doc, dx: a.dx, adm: a.adm, dis: a.dis, status: a.status})),
       });
-    }
-
-    if (route === 'GET /slots') {
-      const doc = hospital.state.doctors.find(d => d.id === url.searchParams.get('doc'));
-      const date = String(url.searchParams.get('date') || '');
-      if (!doc || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, 'Choose a doctor and a date');
-      return send(res, 200, {slots: slotsFor(hoursOf(doc, hospital.state.doctors), date, hospital.state.appts || [], doc.id)});
     }
 
     if (route === 'POST /appointments') {

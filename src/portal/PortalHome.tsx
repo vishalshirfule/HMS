@@ -1,6 +1,9 @@
 // Home for one patient: overview, booking and records in tabs. Reloads the record after every change.
 import {useCallback, useEffect, useState} from 'react';
 import {Card} from '@astryxdesign/core/Card';
+import {ClickableCard} from '@astryxdesign/core/ClickableCard';
+import {Icon} from '@astryxdesign/core/Icon';
+import {BanknotesIcon, BeakerIcon, CalendarDaysIcon, DocumentTextIcon} from '@heroicons/react/24/outline';
 import {Grid} from '@astryxdesign/core/Grid';
 import {VStack} from '@astryxdesign/core/VStack';
 import {HStack} from '@astryxdesign/core/HStack';
@@ -9,7 +12,7 @@ import {Text} from '@astryxdesign/core/Text';
 import {Button} from '@astryxdesign/core/Button';
 import {Banner} from '@astryxdesign/core/Banner';
 import {Token} from '@astryxdesign/core/Token';
-import {Table} from '@astryxdesign/core/Table';
+import {List, ListItem} from '@astryxdesign/core/List';
 import {Spinner} from '@astryxdesign/core/Spinner';
 import {Center} from '@astryxdesign/core/Center';
 import {TabList, Tab} from '@astryxdesign/core/TabList';
@@ -18,12 +21,18 @@ import {billDue, fmtDay, fmtDayYear, inr} from '../lib/util';
 import {fmt12} from '../lib/slots.js';
 import {portal, type PatientRecord} from './api';
 import {doctorById, doctorName, firstName, testName, usePortal} from './common';
-import {BookAppointment} from './BookAppointment';
 import {AppointmentsTab, BillsTab, ReportDialog, ReportsTab, upcomingOf, VisitsTab} from './PortalRecords';
 
-type TabKey = 'overview' | 'book' | 'appts' | 'visits' | 'reports' | 'bills';
+const QUICK: [typeof CalendarDaysIcon, string, TabKey | 'book'][] = [
+  [CalendarDaysIcon, 'Book appointment', 'book'],
+  [DocumentTextIcon, 'Prescriptions', 'visits'],
+  [BeakerIcon, 'Lab reports', 'reports'],
+  [BanknotesIcon, 'Bills', 'bills'],
+];
 
-export function PortalHome({pid, newUhid, onDismissNew}: {pid: string; newUhid?: string; onDismissNew: () => void}) {
+type TabKey = 'overview' | 'appts' | 'visits' | 'reports' | 'bills';
+
+export function PortalHome({pid, newUhid, onDismissNew, onBook}: {pid: string; newUhid?: string; onDismissNew: () => void; onBook: () => void}) {
   const {fail} = usePortal();
   const [rec, setRec] = useState<PatientRecord | null>(null);
   const [error, setError] = useState('');
@@ -62,16 +71,14 @@ export function PortalHome({pid, newUhid, onDismissNew}: {pid: string; newUhid?:
       {error ? <Banner status="error" title={error} collapsible={false} endContent={<Button label="Try again" size="sm" onClick={load} />} /> : null}
       <TabList value={tab} onChange={v => setTab(v as TabKey)} hasDivider overflow="scroll">
         <Tab value="overview" label="Overview" />
-        <Tab value="book" label="Book appointment" />
         <Tab value="appts" label="Appointments" />
         <Tab value="visits" label="Visits" />
         <Tab value="reports" label="Reports" />
         <Tab value="bills" label="Bills" />
       </TabList>
 
-      {tab === 'overview' ? <Overview rec={current} go={go} newUhid={newUhid} onDismissNew={onDismissNew} /> : null}
-      {tab === 'book' ? <BookAppointment patient={current.patient} onBooked={load} onViewAppointments={() => go('appts')} /> : null}
-      {tab === 'appts' ? <AppointmentsTab rec={current} onChanged={load} onBook={() => go('book')} /> : null}
+      {tab === 'overview' ? <Overview rec={current} go={go} onBook={onBook} newUhid={newUhid} onDismissNew={onDismissNew} /> : null}
+      {tab === 'appts' ? <AppointmentsTab rec={current} onChanged={load} onBook={onBook} /> : null}
       {tab === 'visits' ? <VisitsTab rec={current} /> : null}
       {tab === 'reports' ? <ReportsTab rec={current} /> : null}
       {tab === 'bills' ? <BillsTab rec={current} onChanged={load} /> : null}
@@ -79,7 +86,7 @@ export function PortalHome({pid, newUhid, onDismissNew}: {pid: string; newUhid?:
   );
 }
 
-function Overview({rec, go, newUhid, onDismissNew}: {rec: PatientRecord; go: (t: TabKey) => void; newUhid?: string; onDismissNew: () => void}) {
+function Overview({rec, go, onBook, newUhid, onDismissNew}: {rec: PatientRecord; go: (t: TabKey) => void; onBook: () => void; newUhid?: string; onDismissNew: () => void}) {
   const {me} = usePortal();
   const [isReportOpen, setIsReportOpen] = useState(false);
   const p = rec.patient;
@@ -118,12 +125,16 @@ function Overview({rec, go, newUhid, onDismissNew}: {rec: PatientRecord; go: (t:
         />
       ) : null}
 
-      <HStack gap={2} wrap="wrap">
-        <Button label="Book appointment" variant="primary" size="lg" onClick={() => go('book')} />
-        <Button label="Prescriptions" size="lg" onClick={() => go('visits')} />
-        <Button label="Lab reports" size="lg" onClick={() => go('reports')} />
-        <Button label="Pay bills" size="lg" onClick={() => go('bills')} />
-      </HStack>
+      <Grid columns={{minWidth: 150, max: 4}} gap={2}>
+        {QUICK.map(([icon, label, key]) => (
+          <ClickableCard key={label} label={label} padding={3} variant={key === 'book' ? 'teal' : 'default'} onClick={() => (key === 'book' ? onBook() : go(key))}>
+            <VStack gap={1}>
+              <Icon icon={icon} size="md" color={key === 'book' ? undefined : 'teal'} />
+              <Text weight="semibold">{label}</Text>
+            </VStack>
+          </ClickableCard>
+        ))}
+      </Grid>
 
       <Grid columns={{minWidth: 280}} gap={4}>
         {/* Next appointment */}
@@ -150,7 +161,7 @@ function Overview({rec, go, newUhid, onDismissNew}: {rec: PatientRecord; go: (t:
               <>
                 <Text color="secondary">No upcoming appointment. Book a time with one of our doctors in under a minute.</Text>
                 <HStack>
-                  <Button label="Book appointment" variant="primary" onClick={() => go('book')} />
+                  <Button label="Book appointment" variant="primary" onClick={onBook} />
                 </HStack>
               </>
             )}
@@ -239,19 +250,19 @@ function Overview({rec, go, newUhid, onDismissNew}: {rec: PatientRecord; go: (t:
       {rec.adms.length ? (
         <VStack gap={2}>
           <Heading level={2}>Hospital stays</Heading>
-          <Table
-            idKey="id"
-            density="compact"
-            data={rec.adms}
-            columns={[
-              {key: 'id', header: 'IP no.'},
-              {key: 'adm', header: 'Admitted', renderCell: a => fmtDayYear(a.adm)},
-              {key: 'dis', header: 'Discharged', renderCell: a => (a.dis ? fmtDayYear(a.dis) : '—')},
-              {key: 'bed', header: 'Bed'},
-              {key: 'doc', header: 'Doctor', renderCell: a => doctorName(me.doctors, a.doc)},
-              {key: 'status', header: 'Status', renderCell: a => <Token label={a.status} size="sm" color={a.status === 'Admitted' ? 'purple' : 'gray'} />},
-            ]}
-          />
+          <Card padding={1}>
+            <List hasDividers>
+              {rec.adms.map(a => (
+                <ListItem
+                  key={a.id}
+                  itemKey={a.id}
+                  label={<Text weight="semibold">{`${fmtDayYear(a.adm)}${a.dis ? ` – ${fmtDayYear(a.dis)}` : ''}`}</Text>}
+                  description={<Text type="supporting" color="secondary">{`${doctorName(me.doctors, a.doc)} · Bed ${a.bed} · ${a.id}`}</Text>}
+                  endContent={<Token label={a.status} size="sm" color={a.status === 'Admitted' ? 'purple' : 'gray'} />}
+                />
+              ))}
+            </List>
+          </Card>
         </VStack>
       ) : null}
 

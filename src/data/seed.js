@@ -256,7 +256,7 @@ export function seed() {
   // today: 14 visits
   const nowH = new Date().getHours();
   for (let i = 0; i < 14; i++) {
-    const p = outPts[(i * 3) % outPts.length];
+    const p = outPts[(i * 3 + Math.floor((i * 3) / outPts.length)) % outPts.length];
     const mins = 9 * 60 + i * 14 + int(0, 6);
     const status = i < 8 ? 'Completed' : i < 10 ? 'In consultation' : 'Waiting';
     const v = mkVisit(0, i + 1, Math.floor(mins / 60), mins % 60, status, p);
@@ -267,8 +267,10 @@ export function seed() {
   }
   // past visits
   for (let d = -6; d <= -1; d++) {
-    const n = int(4, 7);
-    for (let k = 0; k < n; k++) visits.push(mkVisit(d, k + 1, 9 + k, int(0, 50), 'Completed', pick(outPts)));
+    // Each patient comes at most once a day.
+    const pool = outPts.slice();
+    const n = Math.min(int(16, 26), pool.length);
+    for (let k = 0; k < n; k++) visits.push(mkVisit(d, k + 1, 9 + Math.floor(k / 3), int(0, 50), 'Completed', pool.splice(int(0, pool.length - 1), 1)[0]));
   }
 
   // Lab orders
@@ -289,10 +291,11 @@ export function seed() {
     if (st === 'Verified') o.verT = o.t + 90 * 60000;
     labs.push(o);
   });
-  for (let i = 0; i < 18; i++) {
-    const p = pick(patients), code = pick(tests).code, t = tests.find(x => x.code === code);
-    labs.push({ id: 'L' + (lab++), day: day(-int(1, 6)), t: at(-int(1, 6), int(9, 17), 0), pid: p.id, test: code, doc: docFor(p), src: 'OPD', status: 'Verified', res: mkRes(t, R() < 0.3) });
-  }
+  // Past lab tests come from past OPD visits: the same patient, doctor and day.
+  visits.filter(v => v.day < day(0) && R() < 0.3).forEach(v => {
+    const t = pick(tests);
+    labs.push({ id: 'L' + (lab++), day: v.day, t: v.t + 40 * 60000, pid: v.pid, test: t.code, doc: v.doc, src: 'OPD', status: 'Verified', res: mkRes(t, R() < 0.3), verT: v.t + 4 * 3600000 });
+  });
 
   // Bills
   const bills = [];
@@ -307,10 +310,25 @@ export function seed() {
     return b;
   };
   const drugItem = (m, q) => ({ d: m.name + ' (' + m.batch + ')', q, r: Math.round(m.mrp / 1.05 * 100) / 100, g: 5 });
+  // Past bills belong to the visit, test or prescription they charge for, so a patient's bills match their records.
+  const perDay = dose => String(dose).split('-').reduce((a, x) => a + (Number(x) || 0), 0) || 1;
+  visits.filter(v => v.day < day(0)).forEach(v => {
+    const dc = doctors.find(d => d.id === v.doc);
+    const dOff = Math.round((new Date(v.day) - new Date(day(0))) / 86400000);
+    const b = bill(dOff, 9, 'OPD', v.pid, [{ d: 'Consultation, ' + dc.name, q: 1, r: v.type === 'Follow-up' ? 300 : dc.fee, g: 0, doc: dc.id }]);
+    b.t = v.t - 5 * 60000; b.pays[0].t = b.t; v.bill = b.id;
+    if (v.rx && R() < 0.75) {
+      const items = v.rx.map(r => drugItem(drugs.find(m => m.id === r.drug), perDay(r.dose) * r.days)).filter(x => x.r);
+      if (items.length) { const pb = bill(dOff, 10, 'Pharmacy', v.pid, items); pb.t = v.t + 30 * 60000; pb.pays[0].t = pb.t; }
+    }
+  });
+  labs.filter(o => o.day < day(0)).forEach(o => {
+    const t = tests.find(x => x.code === o.test);
+    const dOff = Math.round((new Date(o.day) - new Date(day(0))) / 86400000);
+    const b = bill(dOff, 10, 'Lab', o.pid, [{ d: t.name, q: 1, r: t.price, g: 0 }]);
+    b.t = o.t - 5 * 60000; b.pays[0].t = b.t; o.bill = b.id;
+  });
   for (let d = -6; d <= -1; d++) {
-    for (let k = 0; k < int(22, 34); k++) { const dc = pick(doctors); bill(d, int(9, 18), 'OPD', pick(patients).id, [{ d: 'Consultation, ' + dc.name, q: 1, r: dc.fee, g: 0, doc: dc.id }]); }
-    for (let k = 0; k < int(6, 12); k++) { const t = pick(tests); bill(d, int(9, 18), 'Lab', pick(patients).id, [{ d: t.name, q: 1, r: t.price, g: 0 }]); }
-    for (let k = 0; k < int(10, 18); k++) { bill(d, int(9, 20), 'Pharmacy', pick(patients).id, [drugItem(pick(drugs), int(6, 20)), drugItem(pick(drugs), int(5, 15))]); }
     for (let k = 0; k < int(1, 3); k++) {
       const w = pick(wards), days = int(2, 5), surg = R() < 0.5;
       const items = [{ d: w.name + ' room rent × ' + days + ' days', q: days, r: w.rate, g: !w.icu && w.rate > 5000 ? 5 : 0 }, { d: 'Nursing charges', q: days, r: 500, g: 0 }, { d: 'Doctor visits', q: days * 2, r: 600, g: 0 }, { d: 'Pharmacy & consumables', q: 1, r: int(30, 90) * 100, g: 0 }];

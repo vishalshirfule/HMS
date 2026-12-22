@@ -151,16 +151,22 @@ export class Hospital {
       .run(this.version, Date.now(), user?.id ?? null, user?.username ?? null, user?.name ?? 'System', user?.role ?? null, message, ops ? JSON.stringify(ops) : null, full ? 1 : 0);
   }
 
-  /** Applies one change made against `base`. Returns the new version. */
-  apply(base, ops, user, message) {
+  /**
+   * Applies one change made against `base`. Returns the new version.
+   * `isServerBuilt`: the change was built by the server itself (the patient portal), which checks it on its own
+   * route; staff role rules do not apply to it.
+   */
+  apply(base, ops, user, message, {isServerBuilt = false} = {}) {
     if (base !== this.version) throw new HttpError(409, 'Data changed since you loaded it');
     validate(ops, user.role === ADMIN);
     const db = this.db;
     const who = db.prepare('SELECT username FROM created WHERE coll = ? AND key = ?');
-    try {
-      checkChange(this.state, ops, user, (coll, key) => who.get(coll, key)?.username ?? null);
-    } catch (e) {
-      throw new HttpError(403, e.message);
+    if (!isServerBuilt) {
+      try {
+        checkChange(this.state, ops, user, (coll, key) => who.get(coll, key)?.username ?? null);
+      } catch (e) {
+        throw new HttpError(403, e.message);
+      }
     }
     tx(db, () => {
       const upsert = db.prepare(
